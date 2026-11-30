@@ -420,3 +420,64 @@ async def test_documentation_retrieval_and_tenant_download(monkeypatch):
             headers={"X-Session-ID": "doc_session_beta"},
         )
         assert dl_other.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_multi_turn_history_scoped_per_tenant(monkeypatch):
+    """Verifies recent tenant-scoped conversation turns are passed to DeepSeek without cross-tenant leakage."""
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-deepseek-key")
+
+    class ZeroTouchDBSession:
+        def add(self, _obj):
+            pass
+
+        async def flush(self):
+            return None
+
+        async def rollback(self):
+            return None
+
+    async def override_db():
+        yield ZeroTouchDBSession()
+
+    app.dependency_overrides[get_db] = override_db
+
+    captured_messages = []
+
+    async def fake_create(**kwargs):
+        captured_messages.append(kwargs["messages"])
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(tool_calls=None, content="ঠিক আছে।"))]
+        )
+
+    fake_openai = MagicMock()
+    fake_openai.chat.completions.create = AsyncMock(side_effect=fake_create)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        with patch("app.services.voice_assistant_service.AsyncOpenAI", return_value=fake_openai):
+            r1 = await ac.post(
+                "/api/assistant/message",
+                headers={"X-Session-ID": "hist_session_1"},
+                json={"message": "আমার নাম করিম", "synthesize_tts": False},
+            )
+            assert r1.status_code == 200
+
+            r2 = await ac.post(
+                "/api/assistant/message",
+                headers={"X-Session-ID": "hist_session_1"},
+                json={"message": "ডকুমেন্টেশন টাইক্বো ডাউনেলাট করো", "synthesize_tts": False},
+            )
+            assert r2.status_code == 200
+
+            r_other = await ac.post(
+                "/api/assistant/message",
+                headers={"X-Session-ID": "hist_session_2"},
+                json={"message": "Hello", "synthesize_tts": False},
+            )
+            assert r_other.status_code == 200
+
+    # Turn 2 of session 1 must include Turn 1; session 2 must NOT see session 1
+    turn2_contents = [m["content"] for m in captured_messages[1]]
+    assert "আমার নাম করিম" in turn2_contents
+    other_contents = [m["content"] for m in captured_messages[2]]
+    assert "আমার নাম করিম" not in other_contents

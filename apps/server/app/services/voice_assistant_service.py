@@ -46,9 +46,11 @@ BD_OFFSET = timezone(timedelta(hours=6))
 
 WHISPER_CONTEXT_PROMPT = (
     "বাংলা, English, Banglish voice assistant Pingo. "
-    "রিমাইন্ডার, অ্যালার্ম, আজকে, আগামীকাল, পরশু, সকাল, দুপুর, বিকাল, রাত, ডকুমেন্টেশন, প্রজেক্ট নোট, "
+    "রিমাইন্ডার, অ্যালার্ম, আজকে, আগামীকাল, পরশু, সকাল, দুপুর, বিকাল, রাত, "
+    "ডকুমেন্টেশন, ডকুমেন্ট, প্রজেক্ট নোট, ফাইল, পিডিএফ, ছবি, "
+    "ডাউনলোড করো, চাইতেছি, একটু দাও তো, কিছুক্ষণ আগে, শেয়ার করেছি, সেভ করো, মনে করিয়ে দিও, "
     "মিটিং, ওষুধ, বিল, ডাক্তার, FastAPI, Flutter, PostgreSQL, Docker, API, endpoint, deployment, "
-    "database, bug fix, sprint, GitHub, server, remind me, save note, documentation."
+    "database, bug fix, sprint, GitHub, server, remind me, save note, documentation, download."
 )
 
 VALID_CATEGORIES = [c.value for c in TaskCategory]
@@ -239,14 +241,18 @@ def build_deepseek_system_prompt(
         f"বর্তমান বাংলাদেশ সময় (Asia/Dhaka, UTC+06:00): {formatted_now} (ISO: {iso_now})।\n"
         f"{attachment_context}\n"
         "নির্দেশনাবলী:\n"
-        "১. ইউজার বাংলা, ইংরেজি (English), অথবা বাংলিশ (Banglish) — যেকোনো ভাষায় কথা বলতে পারে। ট্রান্সক্রিপশনের ছোটখাটো বানান/উচ্চারণগত ভুল স্বয়ংক্রিয়ভাবে ঠিক করে বোঝো।\n"
-        "২. স্বয়ংক্রিয় ক্যাটাগরিকরণ (Autonomous Categorization): ইউজারকে ক্যাটাগরি জিজ্ঞেস না করে নিজেই বার্তার অর্থ বুঝে "
+        "১. ইউজার বাংলা, ইংরেজি (English), অথবা বাংলিশ (Banglish) — যেকোনো ভাষায় কথা বলতে পারে।\n"
+        "২. ভয়েস-টু-টেক্সট (STT) ফোনেটিক ভুল মেরামত: ইউজারের মেসেজ অডিও ট্রান্সক্রিপশন থেকে আসায় ধ্বনিগত ভুল, ভাঙা শব্দ বা বানান বিকৃতি থাকতে পারে "
+        "(যেমন: 'ছাইতেশি/চাইতেসি' = 'চাইতেছি', 'ডাউনেলাট/ডাউনলড' = 'ডাউনলোড/download', 'টাইক্বো/তাইকটু' = 'টা একটু', "
+        "'জকখন' = 'কিছুক্ষণ', 'রিমেন্ডার/এলারম' = 'রিমাইন্ডার/অ্যালার্ম', 'ডকুমেন্ত/ডোকুমেন্ট' = 'ডকুমেন্ট')। "
+        "শব্দগুলো মনে মনে উচ্চারণ করে আসল অর্থ বুঝে নাও। সম্ভাব্য অর্থ বোঝা গেলে কখনোই 'বুঝতে পারিনি' বলবে না — সরাসরি উপযুক্ত টুল কল করো।\n"
+        "৩. স্বয়ংক্রিয় ক্যাটাগরিকরণ (Autonomous Categorization): ইউজারকে ক্যাটাগরি জিজ্ঞেস না করে নিজেই বার্তার অর্থ বুঝে "
         "`MEDICINE`, `BILL`, `WORK`, `PERSONAL`, `BIRTHDAY`, `DOCUMENT`, অথবা `GENERAL` ক্যাটাগরি নির্ধারণ করো।\n"
-        "৩. রিমাইন্ডার বা অ্যালার্মের জন্য `set_reminder(task_title, reminder_time, category)` টুল কল করো (`+06:00` ISO 8601 ফরম্যাটে)।\n"
-        "৪. ম্যানুয়াল রিমাইন্ডার ডিলিট, এডিট বা ম্যানুয়াল কমপ্লিট ওয়ার্কফ্লো বাতিল করা হয়েছে — নির্ধারিত সময় হলে সিস্টেম নিজে থেকেই রিমাইন্ডার `completed` করে দেয়।\n"
-        "৫. প্রজেক্ট নোট বা ডকুমেন্টেশন সংরক্ষণের জন্য `save_documentation(title, content, category)` কল করো।\n"
-        "৬. ইউজার আগে সংরক্ষিত কোনো ডকুমেন্ট, নোট বা শেয়ার করা ফাইল (যেমন PDF/ছবি) খুঁজে দিতে বললে অবশ্যই `get_documentation(query)` কল করো।\n"
-        "৭. সবসময় স্বাভাবিক, সংক্ষিপ্ত এবং প্রাঞ্জল কথ্য বাংলায় উত্তর দেবে।"
+        "৪. রিমাইন্ডার বা অ্যালার্মের জন্য `set_reminder(task_title, reminder_time, category)` টুল কল করো (`+06:00` ISO 8601 ফরম্যাটে)।\n"
+        "৫. ম্যানুয়াল রিমাইন্ডার ডিলিট, এডিট বা ম্যানুয়াল কমপ্লিট ওয়ার্কফ্লো বাতিল করা হয়েছে — নির্ধারিত সময় হলে সিস্টেম নিজে থেকেই রিমাইন্ডার `completed` করে দেয়।\n"
+        "৬. প্রজেক্ট নোট, ছবি বা ফাইল সংরক্ষণের জন্য `save_documentation(title, content, category)` কল করো।\n"
+        "৭. ইউজার আগে সংরক্ষিত কোনো ডকুমেন্ট, নোট বা শেয়ার করা ফাইল (যেমন PDF/ছবি) খুঁজে দিতে বা ডাউনলোড করতে বললে অবশ্যই `get_documentation(query)` কল করো।\n"
+        "৮. সবসময় স্বাভাবিক, সংক্ষিপ্ত এবং প্রাঞ্জল কথ্য বাংলায় উত্তর দেবে।"
     )
 
 
@@ -557,11 +563,14 @@ class VoiceAssistantService:
             att_names = ", ".join(m["filename"] for m in bundle_meta)
             user_content = f"{user_said}\n[Attached files: {att_names}]"
 
+        recent_history = await cls._load_recent_history(tenant=tenant, db=db, limit=4)
+
         messages: list[dict[str, Any]] = [
             {
                 "role": "system",
                 "content": build_deepseek_system_prompt(now_bd, staged_items),
             },
+            *recent_history,
             {"role": "user", "content": user_content},
         ]
 
@@ -934,6 +943,48 @@ class VoiceAssistantService:
 
         # If specific query had zero matches, return recent items so DeepSeek can still show available docs
         return filtered if (filtered or not q) else results[:5]
+
+    @classmethod
+    async def _load_recent_history(
+        cls,
+        *,
+        tenant: TenantContext,
+        db: AsyncSession,
+        limit: int = 4,
+    ) -> list[dict[str, str]]:
+        """Loads the last `limit` tenant-scoped turns for multi-turn voice/text context."""
+        turns: list[dict[str, str]] = []
+        if tenant.is_ephemeral:
+            rows = ephemeral_tenant_store.list_records(tenant, kind="message")
+            for r in rows[-limit:]:
+                u_txt = str(r.get("user_text") or "").strip()
+                a_txt = str(r.get("assistant_reply") or "").strip()
+                if u_txt:
+                    turns.append({"role": "user", "content": u_txt})
+                if a_txt:
+                    turns.append({"role": "assistant", "content": a_txt})
+            return turns
+
+        if not hasattr(db, "execute"):
+            return turns
+
+        try:
+            stmt = (
+                select(AssistantInboxMessage)
+                .where(AssistantInboxMessage.tenant_id == tenant.tenant_id)
+                .order_by(AssistantInboxMessage.created_at.desc())
+                .limit(limit)
+            )
+            res = await db.execute(stmt)
+            rows = list(reversed(res.scalars().all()))
+            for r in rows:
+                if r.user_text:
+                    turns.append({"role": "user", "content": r.user_text})
+                if r.assistant_reply:
+                    turns.append({"role": "assistant", "content": r.assistant_reply})
+        except Exception as exc:
+            logger.debug("[VoiceAssistant] History lookup skipped: %s", exc)
+        return turns
 
     @classmethod
     async def _mirror_to_encrypted_reminders(
