@@ -161,6 +161,7 @@ async def test_voice_command_authenticated_tenant_persists_streamlined_records_a
     fake_openai_instance = MagicMock()
     fake_openai_instance.chat.completions.create = AsyncMock(
         side_effect=[
+            SimpleNamespace(choices=[SimpleNamespace(message=second_msg)]),
             SimpleNamespace(choices=[SimpleNamespace(message=first_msg)]),
             SimpleNamespace(choices=[SimpleNamespace(message=second_msg)]),
         ]
@@ -187,9 +188,17 @@ async def test_voice_command_authenticated_tenant_persists_streamlined_records_a
             async with AsyncClient(
                 transport=ASGITransport(app=app), base_url="http://test"
             ) as ac:
-                resp = await ac.post(
+                default_resp = await ac.post(
                     "/api/voice-command",
                     data={"user_id": str(auth_user.id)},
+                    files={"audio": ("voice_note.m4a", b"fake-m4a-audio-bytes", "audio/mp4")},
+                )
+                assert default_resp.status_code == 200, default_resp.text
+                assert default_resp.json()["audio_url"] == ""
+
+                resp = await ac.post(
+                    "/api/voice-command",
+                    data={"user_id": str(auth_user.id), "synthesize_tts": "true"},
                     files={"audio": ("voice_note.m4a", b"fake-m4a-audio-bytes", "audio/mp4")},
                 )
 
@@ -213,7 +222,7 @@ async def test_voice_command_authenticated_tenant_persists_streamlined_records_a
                 assert whisper_kwargs["temperature"] == 0.0
                 assert "language" not in whisper_kwargs
 
-                mock_openai_cls.assert_called_once_with(
+                mock_openai_cls.assert_called_with(
                     api_key="test-deepseek-key", base_url="https://api.deepseek.com"
                 )
 

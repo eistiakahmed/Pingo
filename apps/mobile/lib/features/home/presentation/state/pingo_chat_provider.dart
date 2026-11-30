@@ -191,7 +191,7 @@ class PingoChatNotifier extends StateNotifier<PingoChatState> {
       _applyAssistantTurnResult(
         result: result,
         fallbackAttachmentNames: pendingStaged.map((e) => e.filename).toList(),
-        autoPlayVoice: true,
+        autoPlayVoice: false,
       );
     } catch (e) {
       debugPrint('[PingoChat] Voice command error: $e');

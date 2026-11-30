@@ -110,6 +110,10 @@ async def handle_voice_command(
         default=None,
         description="Session/User identifier (strictly validated against JWT or isolated ephemeral pool).",
     ),
+    synthesize_tts: bool = Form(
+        default=False,
+        description="Optional flag to synthesize Edge-TTS audio reply (defaults to text-only).",
+    ),
     x_session_id: Optional[str] = Header(default=None, alias="X-Session-ID"),
     current_user: Optional[User] = Depends(get_current_user_optional),
     db: AsyncSession = Depends(get_db),
@@ -127,7 +131,7 @@ async def handle_voice_command(
         message_text=message,
         inline_attachments=inline_list,
         staging_ids=_parse_staging_ids_form(staging_ids),
-        synthesize_tts=True,
+        synthesize_tts=synthesize_tts,
     )
 
 
