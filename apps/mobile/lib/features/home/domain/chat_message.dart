@@ -1,9 +1,44 @@
 import 'dart:convert';
 
-/// Streamlined, immutable WhatsApp-style conversational message model.
-/// Supports voice reply playback (`audioUrl`), autonomous LLM-classified reminder cards
-/// (`reminderCategory`), triggered alarm notifications (`isAlarmTriggeredAlert`),
-/// and bundled multimodal attachment metadata (`bundledAttachments`).
+/// Reference to a downloadable attachment committed alongside a documentation record.
+class DocumentAttachmentRef {
+  final String stagingId;
+  final String filename;
+  final String mimeType;
+  final String downloadUrl;
+
+  const DocumentAttachmentRef({
+    this.stagingId = '',
+    required this.filename,
+    this.mimeType = 'application/octet-stream',
+    required this.downloadUrl,
+  });
+
+  bool get hasDownloadUrl => downloadUrl.trim().isNotEmpty;
+
+  Map<String, dynamic> toMap() => {
+        'staging_id': stagingId,
+        'filename': filename,
+        'mime_type': mimeType,
+        'url': downloadUrl,
+      };
+
+  factory DocumentAttachmentRef.fromMap(Map<String, dynamic> map) {
+    final sid = (map['staging_id'] ?? '').toString().trim();
+    final rawUrl = (map['url'] ?? '').toString().trim();
+    final effectiveUrl =
+        rawUrl.isNotEmpty ? rawUrl : (sid.isNotEmpty ? '/api/attachments/$sid/download' : '');
+    return DocumentAttachmentRef(
+      stagingId: sid,
+      filename: (map['filename'] ?? 'attachment').toString().trim(),
+      mimeType:
+          (map['mime_type'] ?? 'application/octet-stream').toString().trim(),
+      downloadUrl: effectiveUrl,
+    );
+  }
+}
+
+/// Streamlined, immutable conversational message model.
 class ChatMessage {
   final String id;
   final String text;
@@ -19,6 +54,8 @@ class ChatMessage {
 
   final String? documentTitle;
   final String? documentCategory;
+  final String? documentContent;
+  final List<DocumentAttachmentRef> documentAttachments;
   final List<String> bundledAttachments;
 
   const ChatMessage({
@@ -34,12 +71,16 @@ class ChatMessage {
     this.reminderCategory,
     this.documentTitle,
     this.documentCategory,
+    this.documentContent,
+    this.documentAttachments = const [],
     this.bundledAttachments = const [],
   });
 
   bool get hasAudio => audioUrl != null && audioUrl!.trim().isNotEmpty;
   bool get hasReminder => reminderTitle != null && reminderDueAt != null;
-  bool get hasDocument => documentTitle != null && documentTitle!.isNotEmpty;
+  bool get hasDocument =>
+      (documentTitle != null && documentTitle!.isNotEmpty) ||
+      documentAttachments.isNotEmpty;
   bool get hasBundledAttachments => bundledAttachments.isNotEmpty;
 
   ChatMessage copyWith({
@@ -56,6 +97,8 @@ class ChatMessage {
     bool clearReminder = false,
     String? documentTitle,
     String? documentCategory,
+    String? documentContent,
+    List<DocumentAttachmentRef>? documentAttachments,
     List<String>? bundledAttachments,
   }) {
     return ChatMessage(
@@ -75,6 +118,8 @@ class ChatMessage {
           clearReminder ? null : (reminderCategory ?? this.reminderCategory),
       documentTitle: documentTitle ?? this.documentTitle,
       documentCategory: documentCategory ?? this.documentCategory,
+      documentContent: documentContent ?? this.documentContent,
+      documentAttachments: documentAttachments ?? this.documentAttachments,
       bundledAttachments: bundledAttachments ?? this.bundledAttachments,
     );
   }
@@ -93,11 +138,15 @@ class ChatMessage {
       'reminderCategory': reminderCategory,
       'documentTitle': documentTitle,
       'documentCategory': documentCategory,
+      'documentContent': documentContent,
+      'documentAttachments':
+          documentAttachments.map((a) => a.toMap()).toList(),
       'bundledAttachments': bundledAttachments,
     };
   }
 
   factory ChatMessage.fromMap(Map<String, dynamic> map) {
+    final rawDocAtts = map['documentAttachments'] as List<dynamic>?;
     return ChatMessage(
       id: map['id'] as String,
       text: map['text'] as String,
@@ -114,6 +163,16 @@ class ChatMessage {
       reminderCategory: map['reminderCategory'] as String?,
       documentTitle: map['documentTitle'] as String?,
       documentCategory: map['documentCategory'] as String?,
+      documentContent: map['documentContent'] as String?,
+      documentAttachments: rawDocAtts
+              ?.whereType<Map>()
+              .map(
+                (m) => DocumentAttachmentRef.fromMap(
+                  Map<String, dynamic>.from(m),
+                ),
+              )
+              .toList() ??
+          const [],
       bundledAttachments: (map['bundledAttachments'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??

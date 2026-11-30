@@ -58,21 +58,7 @@ class PingoChatNotifier extends StateNotifier<PingoChatState> {
   PingoChatNotifier(this._ref)
       : super(PingoChatState(sessionId: const Uuid().v4())) {
     ChatArchiveService.instance.clearActiveMessages();
-    _loadDeviceTimezone();
     _listenForTriggeredAlarms();
-  }
-
-  String _deviceTimezone = 'Asia/Dhaka';
-
-  Future<void> _loadDeviceTimezone() async {
-    try {
-      final tzInfo = await FlutterTimezone.getLocalTimezone();
-      if (tzInfo.identifier.isNotEmpty) {
-        _deviceTimezone = tzInfo.identifier;
-      }
-    } catch (e) {
-      debugPrint('[PingoChat] Timezone lookup failed, keeping Asia/Dhaka: $e');
-    }
   }
 
   void _listenForTriggeredAlarms() {
@@ -232,113 +218,55 @@ class PingoChatNotifier extends StateNotifier<PingoChatState> {
       state.stagedAttachments,
     );
     if (trimmed.isEmpty && pendingStaged.isEmpty) return;
+    if (state.isStagingAttachment) return;
 
     final effectiveText =
         trimmed.isNotEmpty ? trimmed : 'Save and review attached document';
+    final stagingIds = pendingStaged.map((s) => s.stagingId).toList();
+    final attachmentNames = pendingStaged.map((e) => e.filename).toList();
 
-    // When staged attachments are present, route through `/api/assistant/message`
-    // so the backend bundles the staged attachment metadata in one atomic transaction!
-    if (pendingStaged.isNotEmpty) {
-      final stagingIds = pendingStaged.map((s) => s.stagingId).toList();
-      state = state.copyWith(
-        isThinking: true,
-        stagedAttachments: const [],
-      );
-      try {
-        final result =
-            await VoiceCommandApiService.instance.sendBundledTextMessage(
-          message: effectiveText,
-          stagingIds: stagingIds,
-          synthesizeTts: false,
-        );
-        _applyAssistantTurnResult(
-          result: result,
-          fallbackAttachmentNames:
-              pendingStaged.map((e) => e.filename).toList(),
-          autoPlayVoice: false,
-        );
-      } catch (e) {
-        debugPrint('[PingoChat] Bundled text message error: $e');
-        state = state.copyWith(
-          stagedAttachments: pendingStaged,
-          messages: [
-            ...state.messages,
-            ChatMessage(
-              id: const Uuid().v4(),
-              text: 'Could not send bundled message right now. Please try again.',
-              isUser: false,
-              timestamp: DateTime.now(),
-            ),
-          ],
-          isThinking: false,
-        );
-      }
-      return;
-    }
-
-    // Standard text message flow
-    final userMsg = ChatMessage(
+    final userBubble = ChatMessage(
       id: const Uuid().v4(),
       text: effectiveText,
       isUser: true,
       timestamp: DateTime.now(),
+      bundledAttachments: attachmentNames,
     );
 
     state = state.copyWith(
-      messages: [...state.messages, userMsg],
+      messages: [...state.messages, userBubble],
       isThinking: true,
+      stagedAttachments: const [],
     );
 
-    final lower = effectiveText.toLowerCase();
-    if (_isConversationalCommentary(lower)) {
-      _appendBotMessage(_botMsg(_generateConversationalResponse(lower)));
-      return;
-    }
-
     try {
-      final aiService = _ref.read(aiApiServiceProvider);
-      final parsed = await aiService.parseReminder(
-        text: effectiveText,
-        timezone: _deviceTimezone,
+      final result =
+          await VoiceCommandApiService.instance.sendBundledTextMessage(
+        message: effectiveText,
+        stagingIds: stagingIds,
+        synthesizeTts: false,
       );
-
-      if (parsed.needsClarification) {
-        _appendBotMessage(_botMsg(parsed.clarifyingQuestion!));
-        return;
-      }
-
-      if (parsed.intent == ParsedReminderData.intentList) {
-        _handleListIntent();
-        return;
-      } else if (parsed.intent == ParsedReminderData.intentCreate) {
-        await _handleCreateIntent(effectiveText, parsed);
-        return;
-      }
-
-      _appendBotMessage(_botMsg(_generateConversationalResponse(lower)));
-    } catch (_) {
-      final fallbackDue = _heuristicDueAt(effectiveText);
-      final reminderId = const Uuid().v4();
-      final reminderItem = ReminderItem(
-        id: reminderId,
-        title: effectiveText,
-        dueAt: fallbackDue,
-        category: ReminderCategory.general,
-        priority: ReminderPriority.normal,
+      _applyAssistantTurnResult(
+        result: result,
+        fallbackAttachmentNames: attachmentNames,
+        autoPlayVoice: false,
+        appendUserBubble: false,
       );
-      _ref.read(homeReminderProvider.notifier).addReminder(reminderItem);
-
-      _appendBotMessage(
-        ChatMessage(
-          id: const Uuid().v4(),
-          text: '',
-          isUser: false,
-          timestamp: DateTime.now(),
-          reminderId: reminderId,
-          reminderTitle: effectiveText,
-          reminderDueAt: fallbackDue,
-          reminderCategory: ReminderCategory.general.badgeLabel,
-        ),
+    } catch (e) {
+      debugPrint('[PingoChat] Assistant message error: $e');
+      state = state.copyWith(
+        stagedAttachments: pendingStaged,
+        messages: [
+          ...state.messages,
+          ChatMessage(
+            id: const Uuid().v4(),
+            text:
+                'Could not reach Pingo right now. Please check your connection and try again.',
+            isUser: false,
+            timestamp: DateTime.now(),
+          ),
+        ],
+        isThinking: false,
       );
     }
   }
@@ -347,6 +275,7 @@ class PingoChatNotifier extends StateNotifier<PingoChatState> {
     required VoiceCommandResult result,
     required List<String> fallbackAttachmentNames,
     required bool autoPlayVoice,
+    bool appendUserBubble = true,
   }) {
     final bundledNames = result.bundledAttachments.isNotEmpty
         ? result.bundledAttachments
@@ -368,6 +297,8 @@ class PingoChatNotifier extends StateNotifier<PingoChatState> {
     String? scheduledCategoryBadge;
     String? savedDocTitle;
     String? savedDocCategory;
+    String? savedDocContent;
+    final docAttachments = <DocumentAttachmentRef>[];
 
     for (final action in result.actions) {
       if (action.tool == 'set_reminder') {
@@ -394,10 +325,33 @@ class PingoChatNotifier extends StateNotifier<PingoChatState> {
         scheduledTitle = item.title;
         scheduledDueAt = parsedDue;
         scheduledCategoryBadge = cat.badgeLabel;
-      } else if (action.tool == 'save_documentation') {
+      } else if (action.tool == 'save_documentation' ||
+          action.tool == 'get_documentation') {
         savedDocTitle =
             (action.arguments['title']?.toString() ?? 'Project Note').trim();
         savedDocCategory = action.category;
+        final rawContent = action.arguments['content']?.toString().trim();
+        if (rawContent != null && rawContent.isNotEmpty) {
+          savedDocContent = rawContent;
+        }
+        final rawAtts = action.arguments['attachments_meta'];
+        if (rawAtts is List) {
+          for (final item in rawAtts) {
+            if (item is Map) {
+              docAttachments.add(
+                DocumentAttachmentRef.fromMap(Map<String, dynamic>.from(item)),
+              );
+            }
+          }
+        }
+      }
+    }
+
+    if (docAttachments.isEmpty &&
+        savedDocTitle != null &&
+        result.bundledAttachments.isNotEmpty) {
+      for (final item in result.bundledAttachments) {
+        docAttachments.add(DocumentAttachmentRef.fromMap(item));
       }
     }
 
@@ -416,10 +370,16 @@ class PingoChatNotifier extends StateNotifier<PingoChatState> {
       reminderCategory: scheduledCategoryBadge,
       documentTitle: savedDocTitle,
       documentCategory: savedDocCategory,
+      documentContent: savedDocContent,
+      documentAttachments: docAttachments,
     );
 
     state = state.copyWith(
-      messages: [...state.messages, userBubble, aiBubble],
+      messages: [
+        ...state.messages,
+        if (appendUserBubble) userBubble,
+        aiBubble,
+      ],
       isThinking: false,
     );
 
@@ -431,136 +391,11 @@ class PingoChatNotifier extends StateNotifier<PingoChatState> {
     }
   }
 
-  Future<void> _handleCreateIntent(
-    String userText,
-    ParsedReminderData parsed,
-  ) async {
-    if (parsed.needsClarification) {
-      _appendBotMessage(_botMsg(parsed.clarifyingQuestion!));
-      return;
-    }
-
-    final effectiveTitle =
-        parsed.title.trim().isNotEmpty ? parsed.title.trim() : 'Reminder';
-    final effectiveDueAt = parsed.dueAt?.toLocal() ?? _heuristicDueAt(userText);
-    final reminderId = const Uuid().v4();
-    final category = ReminderCategory.fromBackendString(parsed.category);
-
-    final reminderItem = ReminderItem(
-      id: reminderId,
-      title: effectiveTitle,
-      dueAt: effectiveDueAt,
-      category: category,
-      priority: parsed.priority == 'HIGH' || parsed.priority == 'URGENT'
-          ? ReminderPriority.important
-          : ReminderPriority.normal,
-    );
-
-    _ref.read(homeReminderProvider.notifier).addReminder(reminderItem);
-
-    _appendBotMessage(
-      ChatMessage(
-        id: const Uuid().v4(),
-        text: '',
-        isUser: false,
-        timestamp: DateTime.now(),
-        reminderId: reminderId,
-        reminderTitle: effectiveTitle,
-        reminderDueAt: effectiveDueAt,
-        reminderCategory: category.badgeLabel,
-      ),
-    );
-  }
-
-  void _handleListIntent() {
-    final upcoming = _ref.read(homeReminderProvider).scheduledReminders
-      ..sort((a, b) => a.dueAt.compareTo(b.dueAt));
-
-    if (upcoming.isEmpty) {
-      _appendBotMessage(_botMsg('You have no scheduled tasks right now.'));
-      return;
-    }
-
-    final lines = upcoming.map((t) {
-      final timeStr = DateFormat.jm().format(t.dueAt);
-      final dateStr = DateFormat.MMMd().format(t.dueAt);
-      return '• [${t.category.badgeLabel}] ${t.title} — $timeStr, $dateStr';
-    }).join('\n');
-
-    _appendBotMessage(_botMsg('Scheduled tasks:\n\n$lines'));
-  }
-
-  ChatMessage _botMsg(String text) => ChatMessage(
-        id: const Uuid().v4(),
-        text: text,
-        isUser: false,
-        timestamp: DateTime.now(),
-      );
-
   void _appendBotMessage(ChatMessage botMsg) {
     state = state.copyWith(
       messages: [...state.messages, botMsg],
       isThinking: false,
     );
-  }
-
-  bool _isConversationalCommentary(String lower) {
-    const conversationalTokens = [
-      'hello',
-      'hi',
-      'hey',
-      'good morning',
-      'good evening',
-      'good night',
-      'how are you',
-      'who are you',
-      'thanks',
-      'thank you',
-      'bye',
-      'goodbye',
-      'okay',
-      'ok',
-    ];
-
-    final cleaned =
-        lower.replaceAll(RegExp(r'[^\w\s\u0980-\u09FF]'), '').trim();
-    for (final token in conversationalTokens) {
-      if (cleaned == token ||
-          cleaned.startsWith('$token ') ||
-          cleaned.endsWith(' $token')) {
-        final hasSchedulingToken = cleaned.contains('pm') ||
-            cleaned.contains('am') ||
-            cleaned.contains('tomorrow') ||
-            cleaned.contains('remind') ||
-            cleaned.contains('alarm');
-        if (!hasSchedulingToken) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  String _generateConversationalResponse(String lower) {
-    if (lower.contains('thank')) {
-      return 'You are welcome. Send a voice note or message anytime.';
-    }
-    if (lower.contains('who are you')) {
-      return 'I am Pingo, your autonomous voice and task assistant.';
-    }
-    return 'Send a message, attach a document, or hold the mic to speak.';
-  }
-
-  DateTime _heuristicDueAt(String text) {
-    final now = DateTime.now();
-    final lower = text.toLowerCase();
-    if (lower.contains('tomorrow') ||
-        lower.contains('কাল') ||
-        lower.contains('kalke')) {
-      final t = now.add(const Duration(days: 1));
-      return DateTime(t.year, t.month, t.day, 9, 0);
-    }
-    return now.add(const Duration(hours: 1));
   }
 }
 

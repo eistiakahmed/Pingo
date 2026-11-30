@@ -308,3 +308,115 @@ async def test_strict_tenant_and_ephemeral_session_isolation(monkeypatch):
             files={"attachment": ("doc.txt", b"hello", "text/plain")},
         )
         assert spoof_resp.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_documentation_retrieval_and_tenant_download(monkeypatch):
+    """Verifies guest/ephemeral user can save a PDF attachment, retrieve it via get_documentation,
+    and download it strictly within their own X-Session-ID (cross-session returns 404)."""
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-deepseek-key")
+
+    class ZeroTouchDBSession:
+        def add(self, _obj):
+            pass
+
+        async def flush(self):
+            return None
+
+        async def rollback(self):
+            return None
+
+    async def override_db():
+        yield ZeroTouchDBSession()
+
+    app.dependency_overrides[get_db] = override_db
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        stage_resp = await ac.post(
+            "/api/attachments/stage",
+            headers={"X-Session-ID": "doc_session_alpha"},
+            files={"attachment": ("pingo.pdf", b"%PDF-1.4 TEST_DOC", "application/pdf")},
+        )
+        assert stage_resp.status_code == 201
+        staging_id = stage_resp.json()["staged"][0]["staging_id"]
+
+        tc_save = SimpleNamespace(
+            id="call_save_doc",
+            type="function",
+            function=SimpleNamespace(
+                name="save_documentation",
+                arguments=json.dumps(
+                    {
+                        "title": "Pingo Architecture PDF",
+                        "content": "Core Pingo project documentation",
+                        "category": "DOCUMENT",
+                    }
+                ),
+            ),
+        )
+        tc_get = SimpleNamespace(
+            id="call_get_doc",
+            type="function",
+            function=SimpleNamespace(
+                name="get_documentation",
+                arguments=json.dumps({"query": "pingo.pdf"}),
+            ),
+        )
+
+        def make_tool_msg(tc):
+            m = MagicMock()
+            m.tool_calls = [tc]
+            m.content = None
+            m.model_dump.return_value = {
+                "role": "assistant",
+                "tool_calls": [
+                    {
+                        "id": tc.id,
+                        "type": "function",
+                        "function": {"name": tc.function.name, "arguments": tc.function.arguments},
+                    }
+                ],
+            }
+            return m
+
+        fake_openai = MagicMock()
+        fake_openai.chat.completions.create = AsyncMock(
+            side_effect=[
+                SimpleNamespace(choices=[SimpleNamespace(message=make_tool_msg(tc_save))]),
+                SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(tool_calls=None, content="ডকুমেন্ট সেভ হয়েছে।"))]),
+                SimpleNamespace(choices=[SimpleNamespace(message=make_tool_msg(tc_get))]),
+                SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(tool_calls=None, content="এই নিন আপনার pingo.pdf ডকুমেন্টেশন।"))]),
+            ]
+        )
+
+        with patch("app.services.voice_assistant_service.AsyncOpenAI", return_value=fake_openai):
+            save_resp = await ac.post(
+                "/api/assistant/message",
+                headers={"X-Session-ID": "doc_session_alpha"},
+                json={"message": "Save pingo.pdf", "staging_ids": [staging_id], "synthesize_tts": False},
+            )
+            assert save_resp.status_code == 200
+            assert save_resp.json()["bundled_attachments"][0]["url"] == f"/api/attachments/{staging_id}/download"
+
+            get_resp = await ac.post(
+                "/api/assistant/message",
+                headers={"X-Session-ID": "doc_session_alpha"},
+                json={"message": "Give me pingo.pdf", "synthesize_tts": False},
+            )
+            assert get_resp.status_code == 200
+            actions = get_resp.json()["actions"]
+            assert actions[0]["tool"] == "get_documentation"
+            assert actions[0]["arguments"]["attachments_meta"][0]["url"] == f"/api/attachments/{staging_id}/download"
+
+        dl_ok = await ac.get(
+            f"/api/attachments/{staging_id}/download",
+            headers={"X-Session-ID": "doc_session_alpha"},
+        )
+        assert dl_ok.status_code == 200
+        assert dl_ok.content == b"%PDF-1.4 TEST_DOC"
+
+        dl_other = await ac.get(
+            f"/api/attachments/{staging_id}/download",
+            headers={"X-Session-ID": "doc_session_beta"},
+        )
+        assert dl_other.status_code == 404

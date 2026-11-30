@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/services/voice_audio_player_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../voice_capture/data/voice_command_api_service.dart';
 import '../../domain/chat_message.dart';
 import '../../domain/reminder_item.dart';
 import 'read_only_task_card.dart';
@@ -224,7 +225,7 @@ class ChatMessageBubble extends StatelessWidget {
           if (message.hasDocument) ...[
             if (message.text.isNotEmpty || message.hasReminder)
               const SizedBox(height: 10),
-            _buildDocumentSlip(p),
+            _buildDocumentSlip(context, p),
           ],
           if (message.hasAudio) ...[
             if (message.text.isNotEmpty ||
@@ -401,11 +402,13 @@ class ChatMessageBubble extends StatelessWidget {
     );
   }
 
-  Widget _buildDocumentSlip(PenguinPalette p) {
+  Widget _buildDocumentSlip(BuildContext context, PenguinPalette p) {
     final cat = ReminderCategory.fromBackendString(
       message.documentCategory ?? 'DOCUMENT',
     );
     final catColor = categoryBadgeColor(cat, isDark: p.isDark);
+    final downloadable =
+        message.documentAttachments.where((a) => a.hasDownloadUrl).toList();
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -413,37 +416,130 @@ class ChatMessageBubble extends StatelessWidget {
         color: p.card,
         borderRadius: BorderRadius.circular(16),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            Icons.description_outlined,
-            color: p.accent,
-            size: 18,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              message.documentTitle!,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: p.textPrimary,
+          Row(
+            children: [
+              Icon(
+                Icons.description_outlined,
+                color: p.accent,
+                size: 18,
               ),
-              maxLines: 1,
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  message.documentTitle ?? 'Saved Document',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: p.textPrimary,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                cat.displayLabel,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: catColor,
+                ),
+              ),
+            ],
+          ),
+          if (message.documentContent != null &&
+              message.documentContent!.trim().isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              message.documentContent!.trim(),
+              style: TextStyle(
+                fontSize: 12.5,
+                color: p.textSecondary,
+                height: 1.4,
+              ),
+              maxLines: 3,
               overflow: TextOverflow.ellipsis,
             ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            cat.displayLabel,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: catColor,
+          ],
+          if (downloadable.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: downloadable.map((att) {
+                return InkWell(
+                  key: ValueKey('doc_download_${att.stagingId}_${att.filename}'),
+                  onTap: () => _handleDownloadAttachment(context, att),
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: p.surface,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.download_rounded,
+                          size: 16,
+                          color: p.accent,
+                        ),
+                        const SizedBox(width: 6),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 180),
+                          child: Text(
+                            att.filename,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: p.textPrimary,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }).toList(),
             ),
-          ),
+          ],
         ],
       ),
     );
+  }
+
+  Future<void> _handleDownloadAttachment(
+    BuildContext context,
+    DocumentAttachmentRef att,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final savedPath = await VoiceCommandApiService.instance.downloadAttachment(
+        urlOrPath: att.downloadUrl,
+        filename: att.filename,
+      );
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Downloaded ${att.filename} to $savedPath'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Could not download ${att.filename}: $e'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 }

@@ -257,7 +257,7 @@ class AttachmentStagingService:
         tenant: TenantContext,
         claimed_items: list[StagedAttachmentItem],
     ) -> list[dict[str, Any]]:
-        """Promotes claimed staged files after DB transaction succeeds (or cleans ephemeral staged files)."""
+        """Promotes claimed staged files into tenant-isolated storage after DB/ephemeral commit."""
         committed_meta: list[dict[str, Any]] = []
         t_lock = await self._get_tenant_lock(tenant.tenant_id)
         async with t_lock:
@@ -266,20 +266,38 @@ class AttachmentStagingService:
                 self._items.pop(it.staging_id, None)
                 committed_url: Optional[str] = None
                 try:
-                    if not tenant.is_ephemeral and it.staged_path.exists():
+                    if it.staged_path.exists():
                         dest_dir = COMMITTED_ATTACHMENTS_DIR / tenant.storage_bucket_key
                         dest_dir.mkdir(parents=True, exist_ok=True)
                         dest_name = f"{it.staging_id}_{it.filename}"
                         dest_path = dest_dir / dest_name
                         it.staged_path.replace(dest_path)
-                        committed_url = f"/static/attachments/{tenant.storage_bucket_key}/{dest_name}"
-                    elif it.staged_path.exists():
-                        # Ephemeral session: clean up staged file from disk on commit
-                        it.staged_path.unlink(missing_ok=True)
+                        committed_url = f"/api/attachments/{it.staging_id}/download"
                 except OSError as exc:
                     logger.warning("[StagingService] File finalize warning: %s", exc)
                 committed_meta.append(it.to_committed_meta(committed_url=committed_url))
         return committed_meta
+
+    @staticmethod
+    def resolve_committed_file(
+        *,
+        tenant: TenantContext,
+        staging_id: str,
+    ) -> Optional[tuple[Path, str, str]]:
+        """Resolves a committed attachment strictly within `tenant.storage_bucket_key`."""
+        clean_sid = re.sub(r"[^A-Za-z0-9_-]+", "", staging_id.strip())
+        if not clean_sid:
+            return None
+        tenant_dir = COMMITTED_ATTACHMENTS_DIR / tenant.storage_bucket_key
+        if not tenant_dir.exists():
+            return None
+        prefix = f"{clean_sid}_"
+        for candidate in tenant_dir.iterdir():
+            if candidate.is_file() and candidate.name.startswith(prefix):
+                original_name = candidate.name[len(prefix) :] or "attachment"
+                guessed_mime, _ = mimetypes.guess_type(original_name)
+                return candidate, original_name, guessed_mime or "application/octet-stream"
+        return None
 
     async def rollback_claim(
         self,

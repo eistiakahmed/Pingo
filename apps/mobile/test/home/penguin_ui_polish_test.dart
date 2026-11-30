@@ -277,5 +277,41 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'ChatMessageBubble renders retrieved document card with downloadable attachment button',
+      (tester) async {
+        final docMsg = ChatMessage(
+          id: 'doc_1',
+          text: 'Here is your saved pingo.pdf documentation.',
+          isUser: false,
+          timestamp: DateTime(2026, 12, 1, 2, 30),
+          documentTitle: 'Pingo Architecture PDF',
+          documentCategory: 'DOCUMENT',
+          documentContent: 'Core architecture spec',
+          documentAttachments: const [
+            DocumentAttachmentRef(
+              stagingId: 'stg_pdf_1',
+              filename: 'pingo.pdf',
+              mimeType: 'application/pdf',
+              downloadUrl: '/api/attachments/stg_pdf_1/download',
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _testTheme(PenguinPalette.light),
+            home: Scaffold(
+              body: ChatMessageBubble(message: docMsg),
+            ),
+          ),
+        );
+
+        expect(find.text('Pingo Architecture PDF'), findsOneWidget);
+        expect(find.text('pingo.pdf'), findsOneWidget);
+        expect(find.byIcon(Icons.download_rounded), findsOneWidget);
+      },
+    );
   });
 }

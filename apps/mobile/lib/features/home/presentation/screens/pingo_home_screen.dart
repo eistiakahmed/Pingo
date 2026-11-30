@@ -924,7 +924,8 @@ class _PingoHomeScreenState extends ConsumerState<PingoHomeScreen>
   Widget _buildComposer(PenguinPalette p, PingoChatState chatState) {
     final canSend =
         (_hasInputText || chatState.stagedAttachments.isNotEmpty) &&
-            !_isVoiceRecording;
+            !_isVoiceRecording &&
+            !chatState.isStagingAttachment;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),

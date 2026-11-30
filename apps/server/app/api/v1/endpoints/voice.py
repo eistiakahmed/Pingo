@@ -1,7 +1,8 @@
 import json
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, Header, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import get_current_user_optional
@@ -162,3 +163,44 @@ async def list_assistant_reminders(
     db: AsyncSession = Depends(get_db),
 ) -> list[ReminderRecordDTO]:
     return await VoiceAssistantService.list_tenant_reminders(tenant=tenant, db=db)
+
+
+@router.get(
+    "/assistant/documentations",
+    status_code=status.HTTP_200_OK,
+    summary="List tenant-isolated saved documentations and shared attachments",
+)
+async def list_assistant_documentations(
+    query: str = "",
+    tenant: TenantContext = Depends(get_header_tenant_context),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    return await VoiceAssistantService.list_tenant_documentations(
+        tenant=tenant, db=db, query=query
+    )
+
+
+@router.get(
+    "/attachments/{staging_id}/download",
+    status_code=status.HTTP_200_OK,
+    summary="Download a committed attachment strictly scoped to the caller tenant",
+)
+async def download_tenant_attachment(
+    staging_id: str,
+    tenant: TenantContext = Depends(get_header_tenant_context),
+) -> FileResponse:
+    resolved = attachment_staging_service.resolve_committed_file(
+        tenant=tenant, staging_id=staging_id
+    )
+    if resolved is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Attachment not found in your session.",
+        )
+    file_path, original_name, mime_type = resolved
+    return FileResponse(
+        path=str(file_path),
+        filename=original_name,
+        media_type=mime_type,
+        content_disposition_type="attachment",
+    )

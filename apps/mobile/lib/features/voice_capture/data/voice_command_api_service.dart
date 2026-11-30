@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import 'package:pingo_mobile/core/network/api_config.dart';
 import 'package:pingo_mobile/core/storage/local_storage_service.dart';
 
@@ -282,5 +283,51 @@ class VoiceCommandApiService {
     final decoded =
         jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
     return VoiceCommandResult.fromJson(decoded);
+  }
+
+  /// Downloads a tenant-scoped committed attachment to the device's Downloads directory
+  /// (falling back to app documents directory if scoped storage restricts Downloads).
+  Future<String> downloadAttachment({
+    required String urlOrPath,
+    required String filename,
+    Duration timeout = const Duration(seconds: 60),
+  }) async {
+    final resolvedUrl = ApiConfig.resolveMediaUrl(urlOrPath);
+    if (resolvedUrl.isEmpty) {
+      throw const HttpException('Empty download URL');
+    }
+    final uri = Uri.parse(resolvedUrl);
+    final headers = await _buildTenantHeaders();
+
+    final response = await http.get(uri, headers: headers).timeout(timeout);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw HttpException(
+        'Download failed (${response.statusCode})',
+        uri: uri,
+      );
+    }
+
+    Directory? targetDir;
+    try {
+      final dirs = await getExternalStorageDirectories(
+        type: StorageDirectory.downloads,
+      );
+      if (dirs != null && dirs.isNotEmpty) {
+        targetDir = dirs.first;
+      }
+    } catch (_) {}
+    targetDir ??= await getDownloadsDirectory();
+    targetDir ??= await getApplicationDocumentsDirectory();
+
+    if (!await targetDir.exists()) {
+      await targetDir.create(recursive: true);
+    }
+
+    final safeName = filename.replaceAll(RegExp(r'[/\\]'), '_').trim();
+    final outFile = File(
+      '${targetDir.path}/${safeName.isEmpty ? "pingo_document" : safeName}',
+    );
+    await outFile.writeAsBytes(response.bodyBytes, flush: true);
+    return outFile.path;
   }
 }

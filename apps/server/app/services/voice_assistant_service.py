@@ -114,6 +114,30 @@ DEEPSEEK_TOOLS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_documentation",
+            "description": (
+                "Searches and retrieves the user's previously saved documentation, notes, "
+                "and attached files (PDFs, images, etc.) for the current tenant session."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Optional search keyword or filename (e.g. 'pingo.pdf', 'prescription'). Leave empty to list recent saved documents.",
+                    },
+                    "category": {
+                        "type": "string",
+                        "enum": VALID_CATEGORIES,
+                        "description": "Optional category filter.",
+                    },
+                },
+            },
+        },
+    },
 ]
 
 EDGE_TTS_VOICE = "bn-BD-NabanitaNeural"
@@ -221,7 +245,8 @@ def build_deepseek_system_prompt(
         "৩. রিমাইন্ডার বা অ্যালার্মের জন্য `set_reminder(task_title, reminder_time, category)` টুল কল করো (`+06:00` ISO 8601 ফরম্যাটে)।\n"
         "৪. ম্যানুয়াল রিমাইন্ডার ডিলিট, এডিট বা ম্যানুয়াল কমপ্লিট ওয়ার্কফ্লো বাতিল করা হয়েছে — নির্ধারিত সময় হলে সিস্টেম নিজে থেকেই রিমাইন্ডার `completed` করে দেয়।\n"
         "৫. প্রজেক্ট নোট বা ডকুমেন্টেশন সংরক্ষণের জন্য `save_documentation(title, content, category)` কল করো।\n"
-        "৬. সবসময় স্বাভাবিক, সংক্ষিপ্ত এবং প্রাঞ্জল কথ্য বাংলায় উত্তর দেবে।"
+        "৬. ইউজার আগে সংরক্ষিত কোনো ডকুমেন্ট, নোট বা শেয়ার করা ফাইল (যেমন PDF/ছবি) খুঁজে দিতে বললে অবশ্যই `get_documentation(query)` কল করো।\n"
+        "৭. সবসময় স্বাভাবিক, সংক্ষিপ্ত এবং প্রাঞ্জল কথ্য বাংলায় উত্তর দেবে।"
     )
 
 
@@ -351,11 +376,7 @@ class VoiceAssistantService:
             # Prepare attachment metadata preview for atomic DB write
             pending_bundle_meta = [
                 it.to_committed_meta(
-                    committed_url=(
-                        None
-                        if tenant.is_ephemeral
-                        else f"/static/attachments/{tenant.storage_bucket_key}/{it.staging_id}_{it.filename}"
-                    )
+                    committed_url=f"/api/attachments/{it.staging_id}/download"
                 )
                 for it in claimed_staged
             ]
@@ -774,6 +795,7 @@ class VoiceAssistantService:
                 "title": title,
                 "content": content,
                 "category": category.value,
+                "attachments_meta": bundle_meta,
             }
             action = ExecutedToolAction(
                 tool="save_documentation",
@@ -783,7 +805,135 @@ class VoiceAssistantService:
             )
             return {"status": "saved", "id": rec_id, "title": title, "category": category.value}, action
 
+        if fn_name == "get_documentation":
+            raw_query = str(raw_args.get("query") or "").strip().lower()
+            raw_cat = raw_args.get("category")
+            cat_filter = coerce_task_category(raw_cat).value if raw_cat else None
+
+            docs = await cls.list_tenant_documentations(
+                tenant=tenant, db=db, query=raw_query, category=cat_filter
+            )
+            if not docs:
+                return {"status": "not_found", "count": 0, "documents": []}, None
+
+            top = docs[0]
+            top_cat = coerce_task_category(top.get("category"), fallback=TaskCategory.DOCUMENT)
+            action = ExecutedToolAction(
+                tool="get_documentation",
+                arguments={
+                    "title": top["title"],
+                    "content": top.get("content", ""),
+                    "category": top_cat.value,
+                    "attachments_meta": top.get("attachments_meta", []),
+                    "documents": docs[:5],
+                },
+                record_id=top.get("id"),
+                category=top_cat,
+            )
+            return {"status": "found", "count": len(docs), "documents": docs[:5]}, action
+
         return {"status": "ignored", "reason": f"Deprecated or unknown tool: {fn_name}"}, None
+
+    @classmethod
+    async def list_tenant_documentations(
+        cls,
+        *,
+        tenant: TenantContext,
+        db: AsyncSession,
+        query: str = "",
+        category: Optional[str] = None,
+    ) -> list[dict[str, Any]]:
+        """Strictly tenant-scoped documentation & attached-file lookup."""
+        q = query.strip().lower()
+        results: list[dict[str, Any]] = []
+
+        if tenant.is_ephemeral:
+            doc_rows = ephemeral_tenant_store.list_records(tenant, kind="documentation")
+            for r in reversed(doc_rows):
+                results.append(
+                    {
+                        "id": r["id"],
+                        "title": r.get("title", "Document"),
+                        "content": r.get("content", ""),
+                        "category": r.get("category", TaskCategory.DOCUMENT.value),
+                        "attachments_meta": r.get("attachments_meta", []),
+                        "created_at": r.get("created_at"),
+                    }
+                )
+            # Also include inbox messages that carried attachments (even if LLM didn't call save_documentation)
+            msg_rows = ephemeral_tenant_store.list_records(tenant, kind="message")
+            for m in reversed(msg_rows):
+                atts = m.get("attachments_meta") or []
+                if atts:
+                    results.append(
+                        {
+                            "id": m["id"],
+                            "title": atts[0].get("filename", "Shared Attachment"),
+                            "content": m.get("user_text", ""),
+                            "category": m.get("category", TaskCategory.DOCUMENT.value),
+                            "attachments_meta": atts,
+                            "created_at": m.get("created_at"),
+                        }
+                    )
+        else:
+            stmt = (
+                select(Documentation)
+                .where(Documentation.tenant_id == tenant.tenant_id)
+                .order_by(Documentation.created_at.desc())
+                .limit(25)
+            )
+            res = await db.execute(stmt)
+            for d in res.scalars().all():
+                results.append(
+                    {
+                        "id": str(d.id),
+                        "title": d.title,
+                        "content": d.content,
+                        "category": d.category,
+                        "attachments_meta": d.attachments_meta or [],
+                        "created_at": d.created_at.isoformat(),
+                    }
+                )
+            msg_stmt = (
+                select(AssistantInboxMessage)
+                .where(AssistantInboxMessage.tenant_id == tenant.tenant_id)
+                .order_by(AssistantInboxMessage.created_at.desc())
+                .limit(25)
+            )
+            msg_res = await db.execute(msg_stmt)
+            for m in msg_res.scalars().all():
+                atts = m.attachments_meta or []
+                if atts:
+                    results.append(
+                        {
+                            "id": str(m.id),
+                            "title": atts[0].get("filename", "Shared Attachment"),
+                            "content": m.user_text,
+                            "category": m.category,
+                            "attachments_meta": atts,
+                            "created_at": m.created_at.isoformat(),
+                        }
+                    )
+
+        filtered: list[dict[str, Any]] = []
+        seen_keys: set[str] = set()
+        for item in results:
+            if category and str(item.get("category", "")).upper() != category.upper():
+                continue
+            att_names = " ".join(
+                str(a.get("filename", "")) for a in (item.get("attachments_meta") or [])
+            ).lower()
+            haystack = f"{item.get('title', '')} {item.get('content', '')} {att_names}".lower()
+            if q and q not in haystack:
+                continue
+            dedup_key = f"{item.get('title')}::{att_names}"
+            if dedup_key in seen_keys:
+                continue
+            seen_keys.add(dedup_key)
+            filtered.append(item)
+
+        # If specific query had zero matches, return recent items so DeepSeek can still show available docs
+        return filtered if (filtered or not q) else results[:5]
 
     @classmethod
     async def _mirror_to_encrypted_reminders(
