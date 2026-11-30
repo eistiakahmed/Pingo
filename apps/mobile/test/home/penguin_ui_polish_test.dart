@@ -34,7 +34,7 @@ void main() {
     });
 
     testWidgets(
-      'AppColors.of(context) and TechCanvasBackground adapt cleanly to Light and Dark modes without patterns',
+      'AppColors.of(context) and TechCanvasBackground adapt cleanly to Light and Dark modes with subtle doodle pattern',
       (tester) async {
         for (final palette in [PenguinPalette.light, PenguinPalette.dark]) {
           PenguinPalette? resolved;
@@ -54,13 +54,6 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(resolved, equals(palette));
-          expect(
-            find.descendant(
-              of: find.byType(TechCanvasBackground),
-              matching: find.byType(CustomPaint),
-            ),
-            findsNothing,
-          );
           final coloredBox = tester.widget<ColoredBox>(
             find.descendant(
               of: find.byType(TechCanvasBackground),
@@ -68,7 +61,40 @@ void main() {
             ),
           );
           expect(coloredBox.color, palette.bg);
+
+          final patternImage = tester.widget<Image>(
+            find.descendant(
+              of: find.byType(TechCanvasBackground),
+              matching: find.byType(Image),
+            ),
+          );
+          expect(patternImage.repeat, ImageRepeat.repeat);
+          expect(patternImage.colorBlendMode, BlendMode.srcIn);
+          expect(
+            patternImage.color,
+            palette.isDark
+                ? TechCanvasBackground.darkStrokeColor
+                : TechCanvasBackground.lightStrokeColor,
+          );
         }
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _testTheme(PenguinPalette.light),
+            home: const TechCanvasBackground(
+              showPattern: false,
+              child: SizedBox(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byType(TechCanvasBackground),
+            matching: find.byType(Image),
+          ),
+          findsNothing,
+        );
       },
     );
 
