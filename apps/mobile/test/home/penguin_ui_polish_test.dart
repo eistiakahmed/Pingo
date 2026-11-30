@@ -2,8 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pingo_mobile/core/theme/app_colors.dart';
 import 'package:pingo_mobile/features/home/domain/chat_message.dart';
+import 'package:pingo_mobile/features/home/domain/reminder_item.dart';
 import 'package:pingo_mobile/features/home/presentation/screens/pingo_home_screen.dart';
 import 'package:pingo_mobile/features/home/presentation/widgets/chat_message_bubble.dart';
+import 'package:pingo_mobile/features/home/presentation/widgets/floating_bottom_dock.dart';
+import 'package:pingo_mobile/features/home/presentation/widgets/overview_stat_grid.dart';
+import 'package:pingo_mobile/features/home/presentation/widgets/read_only_task_card.dart';
+import 'package:pingo_mobile/features/home/presentation/widgets/schedule_calendar_view.dart';
 import 'package:pingo_mobile/features/home/presentation/widgets/tech_canvas_background.dart';
 import 'package:pingo_mobile/features/voice_capture/data/voice_command_api_service.dart';
 
@@ -14,7 +19,7 @@ ThemeData _testTheme(PenguinPalette p) => ThemeData(
     );
 
 void main() {
-  group('Penguin Adaptive Theme & UI Polish', () {
+  group('Penguin Adaptive Theme & Professional UI Polish', () {
     test('PenguinPalette defines distinct matte Dark and soft Light tokens', () {
       const light = PenguinPalette.light;
       const dark = PenguinPalette.dark;
@@ -68,6 +73,101 @@ void main() {
     );
 
     testWidgets(
+      'OverviewStatGrid renders 2x2 pastel KPI cards and triggers callbacks',
+      (tester) async {
+        var tappedScheduled = false;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _testTheme(PenguinPalette.light),
+            home: Scaffold(
+              body: OverviewStatGrid(
+                todayCount: 3,
+                scheduledCount: 5,
+                completedCount: 7,
+                totalCount: 12,
+                onTapToday: () {},
+                onTapScheduled: () => tappedScheduled = true,
+                onTapCompleted: () {},
+                onTapAll: () {},
+              ),
+            ),
+          ),
+        );
+
+        expect(find.text('Today'), findsOneWidget);
+        expect(find.text('Scheduled'), findsOneWidget);
+        expect(find.text('Completed'), findsOneWidget);
+        expect(find.text('All Tasks'), findsOneWidget);
+        expect(find.text('5'), findsOneWidget);
+
+        await tester.tap(find.text('Scheduled'));
+        await tester.pump();
+        expect(tappedScheduled, isTrue);
+      },
+    );
+
+    testWidgets(
+      'ScheduleCalendarView displays month calendar and selected day tasks',
+      (tester) async {
+        final now = DateTime.now();
+        final todayTask = ReminderItem(
+          id: 'cal_1',
+          title: 'Meeting with Client',
+          dueAt: DateTime(now.year, now.month, now.day, 14, 0),
+          category: ReminderCategory.work,
+        );
+
+        var addTapped = false;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _testTheme(PenguinPalette.light),
+            home: Scaffold(
+              body: ScheduleCalendarView(
+                reminders: [todayTask],
+                onAddTaskTap: () => addTapped = true,
+              ),
+            ),
+          ),
+        );
+
+        expect(find.text("Today's Tasks"), findsOneWidget);
+        expect(find.text('Meeting with Client'), findsOneWidget);
+
+        await tester.tap(find.byIcon(Icons.add_rounded));
+        await tester.pump();
+        expect(addTapped, isTrue);
+      },
+    );
+
+    testWidgets(
+      'FloatingBottomDock routes tabs and center + button',
+      (tester) async {
+        int? selectedTab;
+        var centerTapped = false;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _testTheme(PenguinPalette.light),
+            home: Scaffold(
+              body: FloatingBottomDock(
+                currentIndex: 0,
+                onSelectTab: (idx) => selectedTab = idx,
+                onCenterAction: () => centerTapped = true,
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.byKey(const ValueKey('dock_center_add_button')));
+        await tester.pump();
+        expect(centerTapped, isTrue);
+
+        await tester.tap(find.byTooltip('Calendar'));
+        await tester.pump();
+        expect(selectedTab, 3);
+      },
+    );
+
+    testWidgets(
       'StagedAttachmentPreviewCard renders visual-only 56x56 card without raw filename text',
       (tester) async {
         var removed = false;
@@ -90,7 +190,6 @@ void main() {
           ),
         );
 
-        // Raw filename must NOT be rendered in the visual-only card
         expect(find.text('secret_raw_prescription_2026.pdf'), findsNothing);
         expect(find.byIcon(Icons.picture_as_pdf_outlined), findsOneWidget);
         expect(find.byIcon(Icons.close_rounded), findsOneWidget);
@@ -102,7 +201,43 @@ void main() {
     );
 
     testWidgets(
-      'ChatMessageBubble renders cleanly in both Light and Dark modes with soft rounding',
+      'TaskListSurface groups read-only tasks with hairline dividers and sentence-case metadata',
+      (tester) async {
+        final items = [
+          ReminderItem(
+            id: 'r1',
+            title: 'Take blood pressure pill',
+            dueAt: DateTime(2026, 12, 1, 21, 0),
+            category: ReminderCategory.medicine,
+          ),
+          ReminderItem(
+            id: 'r2',
+            title: 'Pay DESCO bill',
+            dueAt: DateTime(2026, 12, 2, 10, 0),
+            category: ReminderCategory.bill,
+            state: TaskLifecycleState.completed,
+          ),
+        ];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _testTheme(PenguinPalette.light),
+            home: Scaffold(
+              body: TaskListSurface(items: items),
+            ),
+          ),
+        );
+
+        expect(find.byType(Divider), findsOneWidget);
+        expect(find.text('Take blood pressure pill'), findsOneWidget);
+        expect(find.text('Scheduled'), findsOneWidget);
+        expect(find.text('Done'), findsOneWidget);
+        expect(find.textContaining('Medicine ·'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'ChatMessageBubble renders editorial prose and sentence-case category cards in Light and Dark modes',
       (tester) async {
         final userMsg = ChatMessage(
           id: 'u1',
@@ -137,7 +272,7 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(find.text(userMsg.text), findsOneWidget);
-          expect(find.text('BILL'), findsOneWidget);
+          expect(find.text('Bill'), findsOneWidget);
           expect(find.text('Pay electricity bill'), findsOneWidget);
         }
       },

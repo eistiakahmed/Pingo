@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/theme/app_colors.dart';
 
-/// Centred adaptive date separator chip shown between message groups.
+/// Quiet typographic date separator shown between message groups.
 class DateSeparatorChip extends StatelessWidget {
   final DateTime date;
   final bool isBangla;
@@ -28,14 +28,8 @@ class DateSeparatorChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AppColors.of(context);
     return Center(
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 10),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        decoration: BoxDecoration(
-          color: p.card,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: p.border, width: 1),
-        ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
         child: Text(
           _label,
           style: TextStyle(

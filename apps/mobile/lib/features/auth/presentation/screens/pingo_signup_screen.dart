@@ -505,7 +505,7 @@ class _PingoSignupScreenState extends ConsumerState<PingoSignupScreen> {
   }) {
     return InputDecoration(
       filled: true,
-      fillColor: p.card,
+      fillColor: p.surface,
       hintText: hintText,
       hintStyle: TextStyle(
         color: p.textMuted,
@@ -525,11 +525,11 @@ class _PingoSignupScreenState extends ConsumerState<PingoSignupScreen> {
       contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(color: p.border, width: 1),
+        borderSide: BorderSide.none,
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(color: p.border, width: 1),
+        borderSide: BorderSide.none,
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),

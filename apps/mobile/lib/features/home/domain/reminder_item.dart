@@ -10,6 +10,10 @@ enum ReminderCategory {
   /// Uppercase LLM category badge label (`MEDICINE`, `BILL`, `WORK`, `PERSONAL`, `BIRTHDAY`, `DOCUMENT`, `GENERAL`).
   String get badgeLabel => name.toUpperCase();
 
+  /// Clean sentence-case label for editorial UI display (`Medicine`, `Bill`, etc.).
+  String get displayLabel =>
+      name[0].toUpperCase() + name.substring(1).toLowerCase();
+
   static ReminderCategory fromBackendString(String? raw) {
     if (raw == null || raw.trim().isEmpty) return ReminderCategory.general;
     final norm = raw.trim().toUpperCase();

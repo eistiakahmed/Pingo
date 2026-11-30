@@ -18,24 +18,23 @@ import '../../../auth/presentation/screens/pingo_login_screen.dart';
 import '../../../auth/presentation/state/auth_provider.dart';
 import '../../../voice_capture/data/voice_command_api_service.dart';
 import '../../domain/chat_message.dart';
+import '../../domain/reminder_item.dart';
 import '../state/home_reminder_provider.dart';
 import '../state/pingo_chat_provider.dart';
 import '../widgets/chat_message_bubble.dart';
 import '../widgets/date_separator_chip.dart';
+import '../widgets/floating_bottom_dock.dart';
+import '../widgets/overview_stat_grid.dart';
 import '../widgets/read_only_task_card.dart';
+import '../widgets/schedule_calendar_view.dart';
 import '../widgets/tech_canvas_background.dart';
 import '../widgets/typing_indicator_widget.dart';
-import 'my_reminders_screen.dart';
 
-/// Pingo Home Screen — Device-Adaptive Penguin Dashboard & Multimodal Assistant:
-/// 1. Stage 1 (Home Dashboard):
-///    - Clean greeting header with solid pattern-free Light/Dark Penguin canvas
-///    - Circular Progress Ring visualization in *Task & usage progress*
-///    - Read-only active task cards with standardized `Icons.chevron_right_rounded` navigation
-/// 2. Stage 2 (Unified Assistant Stream & Visual-Only Staged Composer):
-///    - Decoupled attachment staging (`📎` File Picker + `📷` Direct Camera Capture -> `POST /api/attachments/stage`)
-///    - Visual-only 56×56 rounded preview cards inside composer (zero raw filename text)
-///    - Atomic bundled transmission on Send (`↑`) or Hold-to-Record release (`🎙️`).
+/// Pingo Home Shell:
+/// - Tab 0: Overview (Welcome header + Bell badge, 2×2 pastel KPI grid, segmented Tasks)
+/// - Tab 1: Assistant Chat (Editorial prose + multimodal composer + 56×56 staged cards)
+/// - Tab 2: All Tasks (Grouped Scheduled & Completed lists)
+/// - Tab 3: Calendar (Month grid with category dots + selected-day timeline)
 class PingoHomeScreen extends ConsumerStatefulWidget {
   const PingoHomeScreen({super.key});
 
@@ -50,7 +49,8 @@ class _PingoHomeScreenState extends ConsumerState<PingoHomeScreen>
   final AudioRecorder _audioRecorder = AudioRecorder();
   final ImagePicker _imagePicker = ImagePicker();
 
-  bool _isChatModeForced = false;
+  int _activeTab = 0;
+  bool _showCompletedTab = false;
   bool _hasInputText = false;
   bool _isVoiceRecording = false;
   String? _activeRecordingPath;
@@ -78,9 +78,7 @@ class _PingoHomeScreenState extends ConsumerState<PingoHomeScreen>
   void _onInputChanged() {
     final nextHasText = _inputController.text.trim().isNotEmpty;
     if (nextHasText != _hasInputText && mounted) {
-      setState(() {
-        _hasInputText = nextHasText;
-      });
+      setState(() => _hasInputText = nextHasText);
     }
   }
 
@@ -159,23 +157,16 @@ class _PingoHomeScreenState extends ConsumerState<PingoHomeScreen>
     if (trimmed.isEmpty && staged.isEmpty) return;
 
     HapticFeedback.lightImpact();
-    setState(() {
-      _isChatModeForced = true;
-    });
+    setState(() => _activeTab = 1);
     _inputController.clear();
     ref.read(pingoChatProvider.notifier).sendMessage(trimmed);
     _scrollToBottom();
   }
 
-  void _returnToHomeDashboard() {
+  void _selectTab(int tab) {
     HapticFeedback.selectionClick();
-    setState(() {
-      _isChatModeForced = false;
-    });
-    ref.read(pingoChatProvider.notifier).startNewChat();
+    setState(() => _activeTab = tab);
   }
-
-  // ───── Decoupled File & Direct Camera Staging (`POST /api/attachments/stage`) ─────
 
   Future<void> _stageDocumentOrImage() async {
     HapticFeedback.lightImpact();
@@ -255,8 +246,6 @@ class _PingoHomeScreenState extends ConsumerState<PingoHomeScreen>
     }
   }
 
-  // ───── Hold-to-Record (.m4a -> /api/voice-command) ─────
-
   Future<void> _startHoldRecording() async {
     if (_isVoiceRecording) return;
     HapticFeedback.mediumImpact();
@@ -292,7 +281,7 @@ class _PingoHomeScreenState extends ConsumerState<PingoHomeScreen>
 
       if (!mounted) return;
       setState(() {
-        _isChatModeForced = true;
+        _activeTab = 1;
         _isVoiceRecording = true;
         _activeRecordingPath = outPath;
         _recElapsed = Duration.zero;
@@ -300,9 +289,7 @@ class _PingoHomeScreenState extends ConsumerState<PingoHomeScreen>
       _pulseController.repeat(reverse: true);
       _recTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) {
-          setState(() {
-            _recElapsed += const Duration(seconds: 1);
-          });
+          setState(() => _recElapsed += const Duration(seconds: 1));
         }
       });
     } catch (e) {
@@ -366,51 +353,66 @@ class _PingoHomeScreenState extends ConsumerState<PingoHomeScreen>
     return '$m:$s';
   }
 
-  String _greetingTitle() {
-    final hour = DateTime.now().hour;
-    if (hour < 12) return 'Good morning';
-    if (hour < 17) return 'Good afternoon';
-    return 'Good evening';
+  String _resolveUserDisplayName(AuthState authState) {
+    final name = authState.userName?.trim() ?? '';
+    if (name.isNotEmpty) return name;
+    final email = authState.userEmail?.trim() ?? '';
+    if (email.contains('@')) return email.split('@').first;
+    return authState.isGuest ? 'Guest User' : 'Pingo User';
   }
-
-  // ─────────────────────────────── BUILD ───────────────────────────────
 
   @override
   Widget build(BuildContext context) {
     final p = AppColors.of(context);
+    final authState = ref.watch(authProvider);
     final chatState = ref.watch(pingoChatProvider);
     final reminderState = ref.watch(homeReminderProvider);
-    final isHomeDashboard = !_isChatModeForced &&
-        chatState.messages.isEmpty &&
-        !chatState.isThinking;
-
     final messageItems = _buildMessageItems(chatState.messages);
 
     return PopScope(
-      canPop: isHomeDashboard,
+      canPop: _activeTab == 0,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && !isHomeDashboard) {
-          _returnToHomeDashboard();
+        if (!didPop && _activeTab != 0) {
+          _selectTab(0);
         }
       },
       child: Scaffold(
         backgroundColor: p.bg,
         body: TechCanvasBackground(
           child: SafeArea(
-            child: Column(
+            child: Stack(
               children: [
-                _buildTopBar(p: p, isHomeDashboard: isHomeDashboard),
-                Expanded(
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 220),
-                    switchInCurve: Curves.easeOutCubic,
-                    switchOutCurve: Curves.easeInCubic,
-                    child: isHomeDashboard
-                        ? _buildHomeDashboard(p, reminderState)
-                        : _buildChatStream(p, chatState, messageItems),
-                  ),
+                Column(
+                  children: [
+                    if (_activeTab == 1)
+                      _buildAssistantTopBar(p)
+                    else if (_activeTab == 2)
+                      _buildSimpleTopBar(p, 'All tasks'),
+                    Expanded(
+                      child: switch (_activeTab) {
+                        0 => _buildOverviewTab(p, authState, reminderState),
+                        1 => _buildChatStream(p, chatState, messageItems),
+                        2 => _buildAllTasksTab(p, reminderState),
+                        _ => ScheduleCalendarView(
+                            reminders: reminderState.reminders,
+                            onAddTaskTap: () => _selectTab(1),
+                          ),
+                      },
+                    ),
+                    if (_activeTab == 1) _buildComposer(p, chatState),
+                  ],
                 ),
-                _buildComposer(p, chatState),
+                if (_activeTab != 1)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: FloatingBottomDock(
+                      currentIndex: _activeTab,
+                      onSelectTab: _selectTab,
+                      onCenterAction: () => _selectTab(1),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -419,200 +421,280 @@ class _PingoHomeScreenState extends ConsumerState<PingoHomeScreen>
     );
   }
 
-  // ───────── STAGE 1: PENGUIN MINIMALIST HOME DASHBOARD ─────────
+  // ───────── TAB 0: OVERVIEW (MATCHING REFERENCE SCREENSHOT) ─────────
 
-  Widget _buildHomeDashboard(
+  Widget _buildOverviewTab(
     PenguinPalette p,
+    AuthState authState,
     HomeReminderState reminderState,
   ) {
     final now = DateTime.now();
-    final dateLabel = DateFormat('EEEE, MMM d').format(now);
-
     final scheduledList = reminderState.scheduledReminders
       ..sort((a, b) => a.dueAt.compareTo(b.dueAt));
     final completedList = reminderState.completedReminders
       ..sort((a, b) => b.dueAt.compareTo(a.dueAt));
 
-    final totalCount = reminderState.reminders.length;
-    final completedCount = completedList.length;
-    final progressRatio =
-        totalCount == 0 ? 0.0 : (completedCount / totalCount).clamp(0.0, 1.0);
-    final progressPercent = (progressRatio * 100).round();
+    final todayCount = reminderState.reminders
+        .where(
+          (r) =>
+              r.dueAt.year == now.year &&
+              r.dueAt.month == now.month &&
+              r.dueAt.day == now.day,
+        )
+        .length;
 
-    final visibleActiveTasks = scheduledList.take(8).toList();
+    final displayedList = _showCompletedTab ? completedList : scheduledList;
 
     return ListView(
       key: const ValueKey('home_usage_dashboard'),
-      padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 104),
       children: [
-        // ── 1. Clean Greeting Header ──
-        Text(
-          dateLabel,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
-            color: p.textMuted,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          _greetingTitle(),
-          style: TextStyle(
-            fontSize: 25,
-            fontWeight: FontWeight.w700,
-            color: p.textPrimary,
-            letterSpacing: -0.4,
-          ),
-        ),
-
-        const SizedBox(height: 18),
-
-        // ── 2. Circular Progress Ring Chart in "Task & usage progress" ──
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: p.card,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: p.border, width: 1),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Task & usage progress',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: p.textSecondary,
-                ),
+        // Welcome Header + Notification Bell
+        Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: const Color(0xFFADEAFF),
+                border: Border.all(color: p.border, width: 1),
               ),
-              const SizedBox(height: 16),
-              Row(
+              clipBehavior: Clip.antiAlias,
+              child: Image.asset(
+                'assets/images/penguin_avatar.png',
+                fit: BoxFit.cover,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SizedBox(
-                    width: 84,
-                    height: 84,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        SizedBox(
-                          width: 84,
-                          height: 84,
-                          child: CircularProgressIndicator(
-                            value: progressRatio,
-                            strokeWidth: 8,
-                            strokeCap: StrokeCap.round,
-                            backgroundColor: p.surface,
-                            valueColor: AlwaysStoppedAnimation<Color>(p.accent),
-                          ),
-                        ),
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '$progressPercent%',
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                                color: p.textPrimary,
-                              ),
-                            ),
-                            Text(
-                              'done',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w500,
-                                color: p.textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                  Text(
+                    'Welcome',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: p.textMuted,
                     ),
                   ),
-                  const SizedBox(width: 20),
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: _buildMetricTile(
-                            p: p,
-                            label: 'Scheduled',
-                            count: scheduledList.length,
-                            dotColor: p.accent,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _buildMetricTile(
-                            p: p,
-                            label: 'Completed',
-                            count: completedList.length,
-                            dotColor: p.success,
-                          ),
-                        ),
-                      ],
+                  Text(
+                    _resolveUserDisplayName(authState),
+                    style: TextStyle(
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                      letterSpacing: -0.2,
                     ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),
-            ],
-          ),
+            ),
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                IconButton(
+                  key: const ValueKey('see_all_tasks_button'),
+                  tooltip: 'View scheduled tasks',
+                  onPressed: () => _selectTab(3),
+                  style: IconButton.styleFrom(
+                    backgroundColor: p.card,
+                    side: BorderSide(color: p.border, width: 1),
+                    minimumSize: const Size(42, 42),
+                  ),
+                  icon: Icon(
+                    Icons.notifications_none_rounded,
+                    color: p.textPrimary,
+                    size: 20,
+                  ),
+                ),
+                if (scheduledList.isNotEmpty)
+                  Positioned(
+                    top: 2,
+                    right: 2,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: p.accent,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '${scheduledList.length}',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: p.onAccent,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            PopupMenuButton<String>(
+              icon: Icon(
+                Icons.more_vert_rounded,
+                color: p.textSecondary,
+                size: 20,
+              ),
+              color: p.card,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'auth_action',
+                  child: Row(
+                    children: [
+                      Icon(
+                        authState.isAuthenticated
+                            ? Icons.logout_rounded
+                            : Icons.person_outline_rounded,
+                        size: 18,
+                        color: p.textSecondary,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        authState.isAuthenticated
+                            ? 'Sign out (${authState.userEmail ?? ""})'
+                            : 'Sign in / Account',
+                        style: TextStyle(fontSize: 14, color: p.textPrimary),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              onSelected: (value) async {
+                if (value == 'auth_action') {
+                  HapticFeedback.selectionClick();
+                  await ref.read(authProvider.notifier).logout();
+                  if (mounted) {
+                    Navigator.of(context).pushAndRemoveUntil(
+                      MaterialPageRoute(
+                        builder: (_) => const PingoLoginScreen(),
+                      ),
+                      (route) => false,
+                    );
+                  }
+                }
+              },
+            ),
+          ],
         ),
 
         const SizedBox(height: 20),
 
-        // ── 3. Read-Only Tasks Section with Standardized Chevron Icon Button ──
+        // Overview Header + Filter Pill
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              'Remaining tasks',
+              'Overview',
               style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
                 color: p.textPrimary,
+                letterSpacing: -0.3,
               ),
             ),
-            IconButton(
-              key: const ValueKey('see_all_tasks_button'),
-              tooltip: 'View all tasks',
-              onPressed: () {
-                HapticFeedback.selectionClick();
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const MyRemindersScreen(),
-                  ),
-                );
-              },
-              style: IconButton.styleFrom(
-                backgroundColor: p.card,
-                foregroundColor: p.accent,
-                side: BorderSide(color: p.border, width: 1),
-                minimumSize: const Size(38, 38),
-                padding: EdgeInsets.zero,
-              ),
-              icon: const Icon(
-                Icons.chevron_right_rounded,
-                size: 22,
+            InkWell(
+              onTap: () => _selectTab(3),
+              borderRadius: BorderRadius.circular(999),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: p.card,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: p.border, width: 1),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'This Week',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: p.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 16,
+                      color: p.textSecondary,
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
         ),
 
-        const SizedBox(height: 8),
+        const SizedBox(height: 14),
 
-        if (visibleActiveTasks.isEmpty)
+        // 2×2 Pastel KPI Grid
+        OverviewStatGrid(
+          todayCount: todayCount,
+          scheduledCount: scheduledList.length,
+          completedCount: completedList.length,
+          totalCount: reminderState.reminders.length,
+          onTapToday: () => _selectTab(3),
+          onTapScheduled: () {
+            setState(() => _showCompletedTab = false);
+          },
+          onTapCompleted: () {
+            setState(() => _showCompletedTab = true);
+          },
+          onTapAll: () => _selectTab(2),
+        ),
+
+        const SizedBox(height: 22),
+
+        // Tasks Section + Segmented Filter Pills
+        Text(
+          'Tasks',
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            color: p.textPrimary,
+            letterSpacing: -0.3,
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        Row(
+          children: [
+            _SegmentPill(
+              label: 'Scheduled (${scheduledList.length})',
+              isActive: !_showCompletedTab,
+              onTap: () => setState(() => _showCompletedTab = false),
+            ),
+            const SizedBox(width: 8),
+            _SegmentPill(
+              label: 'Completed (${completedList.length})',
+              isActive: _showCompletedTab,
+              onTap: () => setState(() => _showCompletedTab = true),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 14),
+
+        if (displayedList.isEmpty)
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+            padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 16),
             decoration: BoxDecoration(
               color: p.card,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: p.border, width: 1),
+              borderRadius: BorderRadius.circular(18),
             ),
             child: Column(
               children: [
@@ -623,96 +705,146 @@ class _PingoHomeScreenState extends ConsumerState<PingoHomeScreen>
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'All caught up',
+                  _showCompletedTab ? 'No completed tasks yet' : 'All caught up',
                   style: TextStyle(
-                    fontSize: 14.5,
+                    fontSize: 15,
                     fontWeight: FontWeight.w600,
                     color: p.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Send a message, attach a file, or hold the mic below to schedule a new task.',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: p.textMuted,
-                  ),
+                  'Tap + below to schedule a task or save a note with Pingo.',
+                  style: TextStyle(fontSize: 12.5, color: p.textMuted),
                   textAlign: TextAlign.center,
                 ),
               ],
             ),
           )
         else
-          ...visibleActiveTasks.map((task) => ReadOnlyTaskCard(item: task)),
+          ...displayedList.take(8).map((item) => _OverviewTaskCard(item: item)),
       ],
     );
   }
 
-  Widget _buildMetricTile({
-    required PenguinPalette p,
-    required String label,
-    required int count,
-    required Color dotColor,
-  }) {
-    return InkWell(
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const MyRemindersScreen()),
-        );
-      },
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        decoration: BoxDecoration(
-          color: p.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: p.border, width: 1),
+  // ───────── TAB 2: ALL TASKS ─────────
+
+  Widget _buildAllTasksTab(
+    PenguinPalette p,
+    HomeReminderState reminderState,
+  ) {
+    final scheduled = reminderState.scheduledReminders
+      ..sort((a, b) => a.dueAt.compareTo(b.dueAt));
+    final completed = reminderState.completedReminders
+      ..sort((a, b) => b.dueAt.compareTo(a.dueAt));
+
+    if (scheduled.isEmpty && completed.isEmpty) {
+      return Center(
+        child: Text(
+          'No tasks yet',
+          style: TextStyle(fontSize: 15, color: p.textMuted),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: dotColor,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                      color: p.textSecondary,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '$count',
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(18, 6, 18, 104),
+      children: [
+        if (scheduled.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 10),
+            child: Text(
+              'Scheduled · ${scheduled.length}',
               style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                fontFeatures: const [FontFeature.tabularFigures()],
-                color: p.textPrimary,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: p.textSecondary,
               ),
             ),
-          ],
-        ),
+          ),
+          TaskListSurface(items: scheduled),
+          const SizedBox(height: 20),
+        ],
+        if (completed.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 10),
+            child: Text(
+              'Completed · ${completed.length}',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: p.textSecondary,
+              ),
+            ),
+          ),
+          TaskListSurface(items: completed.take(20).toList()),
+        ],
+      ],
+    );
+  }
+
+  // ───────── TAB 1: EDITORIAL ASSISTANT STREAM ─────────
+
+  Widget _buildAssistantTopBar(PenguinPalette p) {
+    return Container(
+      height: 54,
+      padding: const EdgeInsets.only(left: 8, right: 12),
+      color: p.bg,
+      child: Row(
+        children: [
+          IconButton(
+            onPressed: () => _selectTab(0),
+            tooltip: 'Back to overview',
+            icon: Icon(
+              Icons.arrow_back_rounded,
+              size: 20,
+              color: p.textPrimary,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(
+              color: const Color(0xFFADEAFF),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Image.asset(
+              'assets/images/penguin_avatar.png',
+              fit: BoxFit.cover,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            'Pingo Assistant',
+            style: TextStyle(
+              fontSize: 16.5,
+              fontWeight: FontWeight.w600,
+              color: p.textPrimary,
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  // ───────── STAGE 2: UNIFIED ASSISTANT STREAM ─────────
+  Widget _buildSimpleTopBar(PenguinPalette p, String title) {
+    return Container(
+      height: 52,
+      padding: const EdgeInsets.symmetric(horizontal: 18),
+      alignment: Alignment.centerLeft,
+      child: Text(
+        title,
+        style: TextStyle(
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
+          color: p.textPrimary,
+          letterSpacing: -0.3,
+        ),
+      ),
+    );
+  }
 
   Widget _buildChatStream(
     PenguinPalette p,
@@ -723,7 +855,7 @@ class _PingoHomeScreenState extends ConsumerState<PingoHomeScreen>
       return Center(
         key: const ValueKey('empty_chat_prompt'),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
+          padding: const EdgeInsets.symmetric(horizontal: 28),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -733,7 +865,6 @@ class _PingoHomeScreenState extends ConsumerState<PingoHomeScreen>
                 decoration: BoxDecoration(
                   color: const Color(0xFFADEAFF),
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: p.borderActive, width: 1),
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: Image.asset(
@@ -741,9 +872,9 @@ class _PingoHomeScreenState extends ConsumerState<PingoHomeScreen>
                   fit: BoxFit.cover,
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               Text(
-                'Send a message, stage an attachment, or hold the mic to speak',
+                'Ask a question, attach a file, or hold the mic to speak',
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w500,
@@ -760,7 +891,7 @@ class _PingoHomeScreenState extends ConsumerState<PingoHomeScreen>
     return ListView(
       key: const ValueKey('chat_interface_list'),
       controller: _scrollController,
-      padding: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.symmetric(vertical: 8),
       children: [
         ...messageItems,
         if (chatState.isThinking)
@@ -788,203 +919,7 @@ class _PingoHomeScreenState extends ConsumerState<PingoHomeScreen>
     return items;
   }
 
-  // ───────────────────────────── TOP BAR ─────────────────────────────
-
-  Widget _buildTopBar({
-    required PenguinPalette p,
-    required bool isHomeDashboard,
-  }) {
-    return Container(
-      height: 58,
-      padding: const EdgeInsets.only(left: 16, right: 8),
-      decoration: BoxDecoration(
-        color: p.chrome,
-        border: Border(bottom: BorderSide(color: p.border, width: 1)),
-      ),
-      child: Row(
-        children: [
-          if (!isHomeDashboard) ...[
-            InkWell(
-              onTap: _returnToHomeDashboard,
-              borderRadius: BorderRadius.circular(10),
-              child: Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: p.surface,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: p.border, width: 1),
-                ),
-                child: Icon(
-                  Icons.arrow_back_rounded,
-                  size: 18,
-                  color: p.textPrimary,
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-          ],
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              color: const Color(0xFFADEAFF),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: p.border, width: 1),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Image.asset(
-              'assets/images/penguin_avatar.png',
-              fit: BoxFit.cover,
-              filterQuality: FilterQuality.medium,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Row(
-              children: [
-                Text(
-                  isHomeDashboard ? 'Pingo' : 'Assistant',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: p.textPrimary,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: p.accent,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (isHomeDashboard)
-            InkWell(
-              onTap: () {
-                HapticFeedback.selectionClick();
-                setState(() {
-                  _isChatModeForced = true;
-                });
-              },
-              borderRadius: BorderRadius.circular(10),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: p.surface,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: p.border, width: 1),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.chat_bubble_outline_rounded,
-                      size: 14,
-                      color: p.textPrimary,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Chat',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: p.textPrimary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          PopupMenuButton<String>(
-            icon: Icon(
-              Icons.more_vert_rounded,
-              color: p.textSecondary,
-              size: 19,
-            ),
-            color: p.card,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: p.border, width: 1),
-            ),
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: 'home_dashboard',
-                child: _menuItem(p, Icons.dashboard_outlined, 'Home dashboard'),
-              ),
-              PopupMenuItem(
-                value: 'my_reminders',
-                child: _menuItem(p, Icons.list_alt_rounded, 'All tasks'),
-              ),
-              const PopupMenuDivider(),
-              PopupMenuItem(
-                value: 'auth_action',
-                child: _menuItem(
-                  p,
-                  ref.read(authProvider).isAuthenticated
-                      ? Icons.logout_rounded
-                      : Icons.person_outline_rounded,
-                  ref.read(authProvider).isAuthenticated
-                      ? 'Sign out (${ref.read(authProvider).userEmail ?? ""})'
-                      : 'Sign in / Account',
-                ),
-              ),
-            ],
-            onSelected: (value) async {
-              if (value == 'home_dashboard') {
-                _returnToHomeDashboard();
-              } else if (value == 'my_reminders') {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const MyRemindersScreen(),
-                  ),
-                );
-              } else if (value == 'auth_action') {
-                HapticFeedback.selectionClick();
-                await ref.read(authProvider.notifier).logout();
-                if (mounted) {
-                  Navigator.of(context).pushAndRemoveUntil(
-                    MaterialPageRoute(
-                      builder: (_) => const PingoLoginScreen(),
-                    ),
-                    (route) => false,
-                  );
-                }
-              }
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _menuItem(PenguinPalette p, IconData icon, String label) {
-    return Row(
-      children: [
-        SizedBox(
-          width: 18,
-          child: Icon(icon, size: 18, color: p.textSecondary),
-        ),
-        const SizedBox(width: 10),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w400,
-            color: p.textPrimary,
-          ),
-        ),
-      ],
-    );
-  }
-
-  // ───────── MULTIMODAL COMPOSER (VISUAL-ONLY STAGED CARDS + CAMERA + CLIP + MIC) ─────────
+  // ───────── CLEAN TONAL COMPOSER ─────────
 
   Widget _buildComposer(PenguinPalette p, PingoChatState chatState) {
     final canSend =
@@ -992,26 +927,24 @@ class _PingoHomeScreenState extends ConsumerState<PingoHomeScreen>
             !_isVoiceRecording;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+      padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
       child: Container(
         decoration: BoxDecoration(
           color: p.card,
           borderRadius: BorderRadius.circular(24),
-          border: Border.all(
-            color: _isVoiceRecording ? p.danger : p.borderActive,
-            width: 1,
-          ),
+          border: _isVoiceRecording
+              ? Border.all(color: p.danger, width: 1.5)
+              : null,
         ),
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Visual-Only Staged Attachment Strip (56×56 rounded cards, zero raw filename text)
             if (chatState.stagedAttachments.isNotEmpty ||
                 chatState.isStagingAttachment)
               Padding(
-                padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
@@ -1035,7 +968,6 @@ class _PingoHomeScreenState extends ConsumerState<PingoHomeScreen>
                           decoration: BoxDecoration(
                             color: p.surface,
                             borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: p.border, width: 1),
                           ),
                           child: SizedBox(
                             width: 18,
@@ -1055,7 +987,7 @@ class _PingoHomeScreenState extends ConsumerState<PingoHomeScreen>
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 if (_isVoiceRecording) ...[
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 10),
                   FadeTransition(
                     opacity: Tween<double>(begin: 0.35, end: 1.0).animate(
                       CurvedAnimation(
@@ -1095,32 +1027,32 @@ class _PingoHomeScreenState extends ConsumerState<PingoHomeScreen>
                     ),
                   ),
                 ] else ...[
-                  // Attachment Clip (`POST /api/attachments/stage`)
-                  InkWell(
-                    onTap: _stageDocumentOrImage,
-                    borderRadius: BorderRadius.circular(999),
-                    child: SizedBox(
-                      width: 36,
-                      height: 36,
-                      child: Icon(
-                        Icons.attach_file_rounded,
-                        color: p.textSecondary,
-                        size: 19,
-                      ),
+                  IconButton(
+                    tooltip: 'Attach file or image',
+                    onPressed: _stageDocumentOrImage,
+                    constraints: const BoxConstraints(
+                      minWidth: 40,
+                      minHeight: 40,
+                    ),
+                    padding: EdgeInsets.zero,
+                    icon: Icon(
+                      Icons.attach_file_rounded,
+                      color: p.textSecondary,
+                      size: 20,
                     ),
                   ),
-                  // Direct Camera Capture (`ImageSource.camera` -> `/api/attachments/stage`)
-                  InkWell(
-                    onTap: _capturePhotoAndStage,
-                    borderRadius: BorderRadius.circular(999),
-                    child: SizedBox(
-                      width: 36,
-                      height: 36,
-                      child: Icon(
-                        Icons.camera_alt_outlined,
-                        color: p.textSecondary,
-                        size: 19,
-                      ),
+                  IconButton(
+                    tooltip: 'Capture photo',
+                    onPressed: _capturePhotoAndStage,
+                    constraints: const BoxConstraints(
+                      minWidth: 40,
+                      minHeight: 40,
+                    ),
+                    padding: EdgeInsets.zero,
+                    icon: Icon(
+                      Icons.camera_alt_outlined,
+                      color: p.textSecondary,
+                      size: 20,
                     ),
                   ),
                   Expanded(
@@ -1140,10 +1072,10 @@ class _PingoHomeScreenState extends ConsumerState<PingoHomeScreen>
                         filled: false,
                         hintText: chatState.stagedAttachments.isNotEmpty
                             ? 'Add instructions or hold mic...'
-                            : 'Message or hold mic...',
+                            : 'Ask or schedule...',
                         hintStyle: TextStyle(
                           color: p.textMuted,
-                          fontSize: 14,
+                          fontSize: 14.5,
                           fontWeight: FontWeight.w400,
                         ),
                         border: InputBorder.none,
@@ -1157,7 +1089,7 @@ class _PingoHomeScreenState extends ConsumerState<PingoHomeScreen>
                     ),
                   ),
                 ],
-                const SizedBox(width: 6),
+                const SizedBox(width: 4),
                 if (canSend)
                   GestureDetector(
                     onTap: _handleSend,
@@ -1216,9 +1148,153 @@ class _PingoHomeScreenState extends ConsumerState<PingoHomeScreen>
   }
 }
 
+class _SegmentPill extends StatelessWidget {
+  final String label;
+  final bool isActive;
+  final VoidCallback onTap;
+
+  const _SegmentPill({
+    required this.label,
+    required this.isActive,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppColors.of(context);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(999),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: isActive ? p.primaryFill : p.card,
+          borderRadius: BorderRadius.circular(999),
+          border: isActive ? null : Border.all(color: p.border, width: 1),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: isActive ? p.onPrimaryFill : p.textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Read-only task card matching the Overview card style in the reference image
+/// (date pill top-left, bold title, category dot + label + lifecycle state).
+class _OverviewTaskCard extends StatelessWidget {
+  final ReminderItem item;
+
+  const _OverviewTaskCard({required this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppColors.of(context);
+    final catColor = categoryBadgeColor(item.category, isDark: p.isDark);
+    final dateStr = DateFormat('d MMM yyyy').format(item.dueAt);
+    final timeStr = DateFormat.jm().format(item.dueAt);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: p.card,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.calendar_today_outlined,
+                  size: 13,
+                  color: p.brandViolet,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '$dateStr · $timeStr',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: p.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            item.title,
+            style: TextStyle(
+              fontSize: 15.5,
+              fontWeight: FontWeight.w600,
+              color: item.isDone ? p.textMuted : p.textPrimary,
+              decoration: item.isDone ? TextDecoration.lineThrough : null,
+            ),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: catColor,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                item.category.displayLabel,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  color: p.textSecondary,
+                ),
+              ),
+              const SizedBox(width: 16),
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: item.isDone ? p.success : p.accent,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                item.isDone ? 'Completed' : 'Scheduled',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  color: item.isDone ? p.success : p.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Visual-only 56×56 rounded preview card for a staged composer attachment.
-/// Displays strictly the visual thumbnail (or clean file icon) plus a corner
-/// dismiss control — zero raw filename text box.
 class StagedAttachmentPreviewCard extends StatelessWidget {
   final StagedAttachmentPreviewItem item;
   final VoidCallback onRemove;
@@ -1257,7 +1333,6 @@ class StagedAttachmentPreviewCard extends StatelessWidget {
               decoration: BoxDecoration(
                 color: p.surface,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: p.borderActive, width: 1),
               ),
               clipBehavior: Clip.antiAlias,
               child: hasLocalImage

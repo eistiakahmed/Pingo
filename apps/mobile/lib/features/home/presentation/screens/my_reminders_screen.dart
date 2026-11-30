@@ -4,7 +4,7 @@ import 'package:pingo_mobile/core/theme/app_colors.dart';
 import '../state/home_reminder_provider.dart';
 import '../widgets/read_only_task_card.dart';
 
-/// Read-only autonomous task ledger screen using the device-adaptive Penguin palette.
+/// Read-only autonomous task ledger screen using grouped tonal surfaces.
 class MyRemindersScreen extends ConsumerWidget {
   const MyRemindersScreen({super.key});
 
@@ -22,16 +22,13 @@ class MyRemindersScreen extends ConsumerWidget {
     return Scaffold(
       backgroundColor: p.bg,
       appBar: AppBar(
-        backgroundColor: p.chrome,
+        backgroundColor: p.bg,
         foregroundColor: p.textPrimary,
         elevation: 0,
-        shape: Border(
-          bottom: BorderSide(color: p.border, width: 1),
-        ),
         title: Text(
           'All tasks',
           style: TextStyle(
-            fontSize: 16,
+            fontSize: 17,
             fontWeight: FontWeight.w600,
             color: p.textPrimary,
           ),
@@ -40,48 +37,32 @@ class MyRemindersScreen extends ConsumerWidget {
       body: scheduled.isEmpty && completed.isEmpty
           ? _buildEmptyState(p)
           : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
               children: [
                 if (scheduled.isNotEmpty) ...[
-                  _sectionHeader(p, 'Scheduled (${scheduled.length})', p.accent),
-                  ...scheduled.map((r) => ReadOnlyTaskCard(item: r)),
+                  _sectionHeader(p, 'Scheduled · ${scheduled.length}'),
+                  TaskListSurface(items: scheduled),
+                  const SizedBox(height: 20),
                 ],
                 if (completed.isNotEmpty) ...[
-                  _sectionHeader(
-                    p,
-                    'Completed (${completed.length})',
-                    p.success,
-                  ),
-                  ...completed.take(20).map((r) => ReadOnlyTaskCard(item: r)),
+                  _sectionHeader(p, 'Completed · ${completed.length}'),
+                  TaskListSurface(items: completed.take(20).toList()),
                 ],
               ],
             ),
     );
   }
 
-  Widget _sectionHeader(PenguinPalette p, String label, Color dotColor) {
+  Widget _sectionHeader(PenguinPalette p, String label) {
     return Padding(
-      padding: const EdgeInsets.only(top: 12, bottom: 10),
-      child: Row(
-        children: [
-          Container(
-            width: 6,
-            height: 6,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: dotColor,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: p.textSecondary,
-            ),
-          ),
-        ],
+      padding: const EdgeInsets.only(left: 4, bottom: 10),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: p.textSecondary,
+        ),
       ),
     );
   }
@@ -89,25 +70,16 @@ class MyRemindersScreen extends ConsumerWidget {
   Widget _buildEmptyState(PenguinPalette p) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24),
+        padding: const EdgeInsets.symmetric(horizontal: 28),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: p.card,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: p.border, width: 1),
-              ),
-              child: Icon(
-                Icons.schedule_rounded,
-                color: p.textMuted,
-                size: 20,
-              ),
+            Icon(
+              Icons.schedule_rounded,
+              color: p.textMuted,
+              size: 28,
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             Text(
               'No tasks yet',
               style: TextStyle(

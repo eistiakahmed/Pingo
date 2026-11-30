@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 
 /// Adaptive Penguin color tokens for Light and Dark system themes.
-/// - Dark Mode: Matte charcoal/black background, pure white primary text, warm amber accent.
-/// - Light Mode: Clean soft off-white/light grey background, deep black primary text, warm amber accent.
 @immutable
 class PenguinPalette {
   final Brightness brightness;
@@ -19,8 +17,19 @@ class PenguinPalette {
   final Color onPrimaryFill;
   final Color accent;
   final Color onAccent;
+  final Color brandViolet;
   final Color success;
   final Color danger;
+
+  // Overview 2x2 pastel card surface & wave accents
+  final Color tintLavender;
+  final Color tintPeach;
+  final Color tintSky;
+  final Color tintMint;
+  final Color waveLavender;
+  final Color wavePeach;
+  final Color waveSky;
+  final Color waveMint;
 
   const PenguinPalette({
     required this.brightness,
@@ -37,8 +46,17 @@ class PenguinPalette {
     required this.onPrimaryFill,
     required this.accent,
     required this.onAccent,
+    required this.brandViolet,
     required this.success,
     required this.danger,
+    required this.tintLavender,
+    required this.tintPeach,
+    required this.tintSky,
+    required this.tintMint,
+    required this.waveLavender,
+    required this.wavePeach,
+    required this.waveSky,
+    required this.waveMint,
   });
 
   bool get isDark => brightness == Brightness.dark;
@@ -59,8 +77,17 @@ class PenguinPalette {
     onPrimaryFill: Color(0xFF0E0F12),
     accent: Color(0xFFF09A2B),
     onAccent: Color(0xFF0E0F12),
+    brandViolet: Color(0xFF8B72F8),
     success: Color(0xFF4CC38A),
     danger: Color(0xFFE5484D),
+    tintLavender: Color(0xFF1E1B2E),
+    tintPeach: Color(0xFF261D17),
+    tintSky: Color(0xFF16212C),
+    tintMint: Color(0xFF16251D),
+    waveLavender: Color(0xFF8B72F8),
+    wavePeach: Color(0xFFF09A2B),
+    waveSky: Color(0xFF38BDF8),
+    waveMint: Color(0xFF4CC38A),
   );
 
   /// Clean soft off-white/light grey Penguin light palette.
@@ -79,14 +106,21 @@ class PenguinPalette {
     onPrimaryFill: Color(0xFFFFFFFF),
     accent: Color(0xFFE0861B),
     onAccent: Color(0xFFFFFFFF),
+    brandViolet: Color(0xFF6342E8),
     success: Color(0xFF2B9A66),
     danger: Color(0xFFD9383D),
+    tintLavender: Color(0xFFECE9FA),
+    tintPeach: Color(0xFFFBEDE4),
+    tintSky: Color(0xFFE5F2FB),
+    tintMint: Color(0xFFE6F5EC),
+    waveLavender: Color(0xFF6342E8),
+    wavePeach: Color(0xFFD97D16),
+    waveSky: Color(0xFF0284C7),
+    waveMint: Color(0xFF2B9A66),
   );
 }
 
 /// Semantic color palette for Pingo — Device-Adaptive Penguin Palette.
-/// Use `AppColors.of(context)` in UI widgets to adapt automatically to
-/// Light and Dark system themes. Static tokens remain for compatibility.
 class AppColors {
   AppColors._();
 

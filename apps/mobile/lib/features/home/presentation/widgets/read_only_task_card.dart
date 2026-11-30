@@ -3,8 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:pingo_mobile/core/theme/app_colors.dart';
 import '../../domain/reminder_item.dart';
 
-/// Shared category badge color helper for autonomous LLM-assigned categories.
-/// Adapts contrast for Light and Dark Penguin themes.
+/// Shared category accent color helper for autonomous LLM-assigned categories.
 Color categoryBadgeColor(ReminderCategory category, {bool isDark = true}) {
   switch (category) {
     case ReminderCategory.medicine:
@@ -28,8 +27,35 @@ Color categoryBadgeColor(ReminderCategory category, {bool isDark = true}) {
   }
 }
 
-/// Reusable read-only task card displaying the autonomous LLM category badge
-/// (`MEDICINE`, `BILL`, `WORK`, `PERSONAL`, `BIRTHDAY`, `DOCUMENT`, `GENERAL`)
+/// Groups read-only tasks inside one clean, borderless tonal surface
+/// separated by inset hairline dividers instead of stacked bordered boxes.
+class TaskListSurface extends StatelessWidget {
+  final List<ReminderItem> items;
+
+  const TaskListSurface({super.key, required this.items});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppColors.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: p.card,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const Divider(height: 1, indent: 36, endIndent: 16),
+            ReadOnlyTaskCard(item: items[i]),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Clean, de-boxed read-only task row displaying sentence-case category metadata
 /// and automated `Scheduled` / `Completed` lifecycle status.
 class ReadOnlyTaskCard extends StatelessWidget {
   final ReminderItem item;
@@ -39,31 +65,24 @@ class ReadOnlyTaskCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = AppColors.of(context);
-    final badgeColor = categoryBadgeColor(item.category, isDark: p.isDark);
+    final catColor = categoryBadgeColor(item.category, isDark: p.isDark);
     final timeStr = DateFormat.jm().format(item.dueAt);
     final dateStr = DateFormat('d MMM').format(item.dueAt);
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: p.card,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: p.border, width: 1),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          // Automated Status Indicator Dot (Success = Completed, Accent = Scheduled)
           Container(
-            width: 8,
-            height: 8,
+            width: 7,
+            height: 7,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: item.isDone ? p.success : p.accent,
+              color: item.isDone ? p.success : catColor,
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 13),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -80,53 +99,26 @@ class ReadOnlyTaskCard extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 5),
-                Row(
-                  children: [
-                    // LLM-Classified Category Badge
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: badgeColor.withValues(alpha: p.isDark ? 0.14 : 0.10),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: badgeColor.withValues(alpha: p.isDark ? 0.34 : 0.28),
-                          width: 1,
-                        ),
-                      ),
-                      child: Text(
-                        item.category.badgeLabel,
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.4,
-                          color: badgeColor,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '$timeStr · $dateStr',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                        color: p.textMuted,
-                      ),
-                    ),
-                  ],
+                const SizedBox(height: 3),
+                Text(
+                  '${item.category.displayLabel} · $timeStr, $dateStr',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: p.textMuted,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           Text(
-            item.isDone ? 'Completed' : 'Scheduled',
+            item.isDone ? 'Done' : 'Scheduled',
             style: TextStyle(
               fontSize: 11.5,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w500,
               color: item.isDone ? p.success : p.textSecondary,
             ),
           ),

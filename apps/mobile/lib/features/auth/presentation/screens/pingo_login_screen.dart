@@ -361,11 +361,11 @@ class _PingoLoginScreenState extends ConsumerState<PingoLoginScreen> {
 
                         SizedBox(
                           height: 54,
-                          child: OutlinedButton(
+                          child: TextButton(
                             onPressed: () => _handleGoogleSignIn(isBangla),
-                            style: OutlinedButton.styleFrom(
-                              backgroundColor: p.card,
-                              side: BorderSide(color: p.borderActive, width: 1),
+                            style: TextButton.styleFrom(
+                              backgroundColor: p.surface,
+                              foregroundColor: p.textPrimary,
                               shape: const StadiumBorder(),
                             ),
                             child: Row(
@@ -484,7 +484,7 @@ class _PingoLoginScreenState extends ConsumerState<PingoLoginScreen> {
   }) {
     return InputDecoration(
       filled: true,
-      fillColor: p.card,
+      fillColor: p.surface,
       hintText: hintText,
       hintStyle: TextStyle(
         color: p.textMuted,
@@ -504,11 +504,11 @@ class _PingoLoginScreenState extends ConsumerState<PingoLoginScreen> {
       contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(color: p.border, width: 1),
+        borderSide: BorderSide.none,
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(color: p.border, width: 1),
+        borderSide: BorderSide.none,
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),

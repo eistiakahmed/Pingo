@@ -5,8 +5,7 @@ import 'app_colors.dart';
 import '../typography/app_typography.dart';
 
 /// Device-Adaptive Penguin ThemeData specification.
-/// - Light Mode: Clean soft off-white/light grey canvas, deep black primary text, warm amber accents.
-/// - Dark Mode: Matte charcoal/black canvas, pure white primary text, warm amber accents.
+/// De-boxed editorial surfaces, crisp typography hierarchy, and warm amber accents.
 class AppTheme {
   AppTheme._();
 
@@ -47,8 +46,19 @@ class AppTheme {
       textTheme: textTheme,
       colorScheme: colorScheme,
       dividerColor: p.border,
+      dividerTheme: DividerThemeData(
+        color: p.border.withValues(alpha: isDark ? 0.65 : 0.75),
+        thickness: 1,
+        space: 1,
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(
+          minimumSize: const Size(48, 48),
+          tapTargetSize: MaterialTapTargetSize.padded,
+        ),
+      ),
       appBarTheme: AppBarTheme(
-        backgroundColor: p.chrome,
+        backgroundColor: p.bg,
         foregroundColor: p.textPrimary,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
@@ -63,26 +73,33 @@ class AppTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: p.border, width: 1),
+          borderRadius: BorderRadius.circular(16),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: p.surface,
         contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: p.border, width: 1),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: p.border, width: 1),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: p.accent, width: 1.5),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: p.danger, width: 1),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: p.danger, width: 1.5),
         ),
         hintStyle: AppTypography.bodyMedium(color: p.textMuted),
       ),
@@ -105,9 +122,8 @@ class AppTheme {
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: p.card,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-          side: BorderSide(color: p.border, width: 1),
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
       ),
     );

@@ -35,14 +35,8 @@ class _TypingIndicatorWidgetState extends State<TypingIndicatorWidget>
     final p = AppColors.of(context);
     return Align(
       alignment: Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 16),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-        decoration: BoxDecoration(
-          color: p.card,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: p.border, width: 1),
-        ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 18),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -51,8 +45,8 @@ class _TypingIndicatorWidgetState extends State<TypingIndicatorWidget>
                 CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
               ),
               child: Container(
-                width: 6,
-                height: 6,
+                width: 7,
+                height: 7,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: p.accent,
@@ -65,7 +59,7 @@ class _TypingIndicatorWidgetState extends State<TypingIndicatorWidget>
                 widget.statusText!,
                 style: TextStyle(
                   color: p.textSecondary,
-                  fontSize: 13,
+                  fontSize: 13.5,
                   fontWeight: FontWeight.w400,
                 ),
               ),

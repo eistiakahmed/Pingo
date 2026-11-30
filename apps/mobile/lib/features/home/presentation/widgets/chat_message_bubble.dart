@@ -6,9 +6,10 @@ import '../../domain/chat_message.dart';
 import '../../domain/reminder_item.dart';
 import 'read_only_task_card.dart';
 
-/// Minimalist, device-adaptive Penguin message & unified tool cards.
-/// - Softly rounded (`18px`) unobtrusive bubbles harmonizing with Light/Dark mode.
-/// - Unified nested cards (`14px`) for reminders, documents, voice notes, and triggered alerts.
+/// Editorial Penguin assistant message & unified tool cards.
+/// - User prompts sit inside a quiet, borderless tonal pill (`p.surface`).
+/// - Assistant replies read cleanly on the canvas as open prose, with compact
+///   tonal cards (`p.card`) reserved for voice notes, reminders, and documents.
 class ChatMessageBubble extends StatelessWidget {
   final ChatMessage message;
 
@@ -33,45 +34,40 @@ class ChatMessageBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (message.isAlarmTriggeredAlert) {
-      return _buildTriggeredAlarmBubble(context);
+      return _buildTriggeredAlarmCard(context);
     }
     if (message.isUser) return _buildUserBubble(context);
-    return _buildAssistantBubble(context);
+    return _buildAssistantTurn(context);
   }
 
-  // ─────────────── UNIFIED TRIGGERED COMPLETION CARD ───────────────
+  // ─────────────── TRIGGERED COMPLETION CARD ───────────────
 
-  Widget _buildTriggeredAlarmBubble(BuildContext context) {
+  Widget _buildTriggeredAlarmCard(BuildContext context) {
     final p = AppColors.of(context);
     final cat = ReminderCategory.fromBackendString(message.reminderCategory);
-    final badgeColor = categoryBadgeColor(cat, isDark: p.isDark);
-    final maxWidth = MediaQuery.sizeOf(context).width * 0.86;
+    final catColor = categoryBadgeColor(cat, isDark: p.isDark);
+    final maxWidth = MediaQuery.sizeOf(context).width * 0.88;
 
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
         constraints: BoxConstraints(maxWidth: maxWidth),
-        margin: const EdgeInsets.symmetric(vertical: 5, horizontal: 16),
+        margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 18),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
           color: p.card,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: p.border, width: 1),
+          borderRadius: BorderRadius.circular(16),
         ),
         child: Row(
           children: [
             Container(
-              width: 32,
-              height: 32,
+              width: 30,
+              height: 30,
               decoration: BoxDecoration(
                 color: p.success.withValues(alpha: p.isDark ? 0.16 : 0.12),
                 shape: BoxShape.circle,
               ),
-              child: Icon(
-                Icons.check_rounded,
-                color: p.success,
-                size: 18,
-              ),
+              child: Icon(Icons.check_rounded, color: p.success, size: 17),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -80,18 +76,12 @@ class ChatMessageBubble extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      _CategoryBadge(
-                        label: cat.badgeLabel,
-                        color: badgeColor,
-                        isDark: p.isDark,
-                      ),
-                      const SizedBox(width: 8),
                       Text(
-                        'Completed',
+                        '${cat.displayLabel} · Completed',
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
-                          color: p.success,
+                          color: catColor,
                         ),
                       ),
                       const Spacer(),
@@ -105,7 +95,7 @@ class ChatMessageBubble extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 3),
                   Text(
                     message.reminderTitle ?? message.text,
                     style: TextStyle(
@@ -124,7 +114,7 @@ class ChatMessageBubble extends StatelessWidget {
     );
   }
 
-  // ─────────────────── MINIMALIST USER BUBBLE (RIGHT) ───────────────────
+  // ─────────────────── QUIET TONAL USER BUBBLE (RIGHT) ───────────────────
 
   Widget _buildUserBubble(BuildContext context) {
     final p = AppColors.of(context);
@@ -134,12 +124,11 @@ class ChatMessageBubble extends StatelessWidget {
       alignment: Alignment.centerRight,
       child: Container(
         constraints: BoxConstraints(maxWidth: maxWidth),
-        margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 16),
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+        margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 18),
+        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 11),
         decoration: BoxDecoration(
           color: p.surface,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: p.border, width: 1),
+          borderRadius: BorderRadius.circular(20),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.end,
@@ -157,7 +146,6 @@ class ChatMessageBubble extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: p.card,
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: p.border, width: 1),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -197,24 +185,15 @@ class ChatMessageBubble extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              _timeStr,
-              style: TextStyle(
-                fontSize: 10.5,
-                fontFeatures: const [FontFeature.tabularFigures()],
-                color: p.textMuted,
-              ),
-            ),
           ],
         ),
       ),
     );
   }
 
-  // ───────────────── MINIMALIST ASSISTANT BUBBLE (LEFT) ─────────────────
+  // ───────────────── EDITORIAL ASSISTANT TURN (OPEN PROSE + TOOL CARDS) ─────────────────
 
-  Widget _buildAssistantBubble(BuildContext context) {
+  Widget _buildAssistantTurn(BuildContext context) {
     final isEmptyBody = message.text.isEmpty &&
         !message.hasAudio &&
         !message.hasReminder &&
@@ -222,65 +201,43 @@ class ChatMessageBubble extends StatelessWidget {
     if (isEmptyBody) return const SizedBox.shrink();
 
     final p = AppColors.of(context);
-    final maxWidth = MediaQuery.sizeOf(context).width * 0.86;
 
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 16),
-        padding: const EdgeInsets.fromLTRB(14, 11, 14, 8),
-        decoration: BoxDecoration(
-          color: p.card,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: p.border, width: 1),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (message.hasAudio) ...[
-              _buildVoiceNoteBar(p),
-              if (message.text.isNotEmpty) const SizedBox(height: 8),
-            ],
-            if (message.text.isNotEmpty)
-              Text(
-                message.text,
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w400,
-                  color: p.textPrimary,
-                  height: 1.45,
-                ),
-              ),
-            if (message.hasReminder) ...[
-              if (message.text.isNotEmpty || message.hasAudio)
-                const SizedBox(height: 8),
-              _buildReadOnlyScheduledCard(p),
-            ],
-            if (message.hasDocument) ...[
-              if (message.text.isNotEmpty || message.hasAudio)
-                const SizedBox(height: 8),
-              _buildDocumentSlip(p),
-            ],
-            const SizedBox(height: 5),
-            Align(
-              alignment: Alignment.centerRight,
-              child: Text(
-                _timeStr,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                  color: p.textMuted,
-                ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (message.text.isNotEmpty)
+            Text(
+              message.text,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w400,
+                color: p.textPrimary,
+                height: 1.5,
               ),
             ),
+          if (message.hasReminder) ...[
+            if (message.text.isNotEmpty) const SizedBox(height: 10),
+            _buildReadOnlyScheduledCard(p),
           ],
-        ),
+          if (message.hasDocument) ...[
+            if (message.text.isNotEmpty || message.hasReminder)
+              const SizedBox(height: 10),
+            _buildDocumentSlip(p),
+          ],
+          if (message.hasAudio) ...[
+            if (message.text.isNotEmpty ||
+                message.hasReminder ||
+                message.hasDocument)
+              const SizedBox(height: 10),
+            _buildVoiceNoteBar(p),
+          ],
+        ],
       ),
     );
   }
 
-  /// Minimalist Penguin Voice Note bar (`just_audio`) with warm amber accent.
   Widget _buildVoiceNoteBar(PenguinPalette p) {
     final playerService = VoiceAudioPlayerService.instance;
     return ListenableBuilder(
@@ -297,11 +254,10 @@ class ChatMessageBubble extends StatelessWidget {
         final curMs = pos.inMilliseconds.toDouble().clamp(0.0, maxMs);
 
         return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: p.surface,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: p.border, width: 1),
+            color: p.card,
+            borderRadius: BorderRadius.circular(16),
           ),
           child: Row(
             children: [
@@ -341,62 +297,43 @@ class ChatMessageBubble extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SliderTheme(
-                      data: SliderThemeData(
-                        trackHeight: 3,
-                        thumbShape: const RoundSliderThumbShape(
-                          enabledThumbRadius: 5,
-                        ),
-                        overlayShape: const RoundSliderOverlayShape(
-                          overlayRadius: 10,
-                        ),
-                        activeTrackColor: p.accent,
-                        inactiveTrackColor: p.borderActive,
-                        thumbColor: p.primaryFill,
-                      ),
-                      child: Slider(
-                        value: curMs,
-                        min: 0.0,
-                        max: maxMs,
-                        onChanged: isActive && dur.inMilliseconds > 0
-                            ? (val) {
-                                playerService.seekForMessage(
-                                  message.id,
-                                  Duration(milliseconds: val.round()),
-                                );
-                              }
-                            : null,
-                      ),
+                child: SliderTheme(
+                  data: SliderThemeData(
+                    trackHeight: 3,
+                    thumbShape: const RoundSliderThumbShape(
+                      enabledThumbRadius: 5,
                     ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            isActive ? _formatAudioDuration(pos) : '0:00',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontFeatures: const [FontFeature.tabularFigures()],
-                              color: p.textSecondary,
-                            ),
-                          ),
-                          if (dur > Duration.zero)
-                            Text(
-                              _formatAudioDuration(dur),
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontFeatures: const [FontFeature.tabularFigures()],
-                                color: p.textMuted,
-                              ),
-                            ),
-                        ],
-                      ),
+                    overlayShape: const RoundSliderOverlayShape(
+                      overlayRadius: 10,
                     ),
-                  ],
+                    activeTrackColor: p.accent,
+                    inactiveTrackColor: p.surface,
+                    thumbColor: p.primaryFill,
+                  ),
+                  child: Slider(
+                    value: curMs,
+                    min: 0.0,
+                    max: maxMs,
+                    onChanged: isActive && dur.inMilliseconds > 0
+                        ? (val) {
+                            playerService.seekForMessage(
+                              message.id,
+                              Duration(milliseconds: val.round()),
+                            );
+                          }
+                        : null,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                isActive
+                    ? _formatAudioDuration(pos)
+                    : (dur > Duration.zero ? _formatAudioDuration(dur) : '0:00'),
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  color: p.textMuted,
                 ),
               ),
             ],
@@ -406,51 +343,55 @@ class ChatMessageBubble extends StatelessWidget {
     );
   }
 
-  /// Unified read-only scheduled reminder card with LLM category badge.
   Widget _buildReadOnlyScheduledCard(PenguinPalette p) {
     final cat = ReminderCategory.fromBackendString(message.reminderCategory);
-    final badgeColor = categoryBadgeColor(cat, isDark: p.isDark);
+    final catColor = categoryBadgeColor(cat, isDark: p.isDark);
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: p.border, width: 1),
+        color: p.card,
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              _CategoryBadge(
-                label: cat.badgeLabel,
-                color: badgeColor,
-                isDark: p.isDark,
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: catColor,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                cat.displayLabel,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: catColor,
+                ),
               ),
               const Spacer(),
-              Icon(
-                Icons.schedule_rounded,
-                size: 13,
-                color: p.accent,
-              ),
-              const SizedBox(width: 4),
               Text(
                 _dueStr,
                 style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w500,
                   fontFeatures: const [FontFeature.tabularFigures()],
-                  color: p.textSecondary,
+                  color: p.textMuted,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 5),
           Text(
             message.reminderTitle!,
             style: TextStyle(
-              fontSize: 14,
+              fontSize: 14.5,
               fontWeight: FontWeight.w600,
               color: p.textPrimary,
             ),
@@ -460,19 +401,17 @@ class ChatMessageBubble extends StatelessWidget {
     );
   }
 
-  /// Unified saved document slip card.
   Widget _buildDocumentSlip(PenguinPalette p) {
     final cat = ReminderCategory.fromBackendString(
       message.documentCategory ?? 'DOCUMENT',
     );
-    final badgeColor = categoryBadgeColor(cat, isDark: p.isDark);
+    final catColor = categoryBadgeColor(cat, isDark: p.isDark);
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: p.border, width: 1),
+        color: p.card,
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Row(
         children: [
@@ -481,12 +420,12 @@ class ChatMessageBubble extends StatelessWidget {
             color: p.accent,
             size: 18,
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           Expanded(
             child: Text(
               message.documentTitle!,
               style: TextStyle(
-                fontSize: 13.5,
+                fontSize: 14,
                 fontWeight: FontWeight.w500,
                 color: p.textPrimary,
               ),
@@ -495,44 +434,15 @@ class ChatMessageBubble extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          _CategoryBadge(
-            label: cat.badgeLabel,
-            color: badgeColor,
-            isDark: p.isDark,
+          Text(
+            cat.displayLabel,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: catColor,
+            ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _CategoryBadge extends StatelessWidget {
-  final String label;
-  final Color color;
-  final bool isDark;
-
-  const _CategoryBadge({
-    required this.label,
-    required this.color,
-    required this.isDark,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: isDark ? 0.14 : 0.10),
-        borderRadius: BorderRadius.circular(5),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 9.5,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.4,
-          color: color,
-        ),
       ),
     );
   }
